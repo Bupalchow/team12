@@ -1,0 +1,805 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import { DEMO_SCENARIOS } from "@/lib/scenarios";
+import { applyAllShields } from "@/lib/trapEngine";
+import { AnalysisResult, ChatMessage, Scenario, TrapId } from "@/lib/types";
+import {
+  CheckCircleIcon,
+  SendIcon,
+  ShieldCheckIcon,
+  ShieldIcon,
+  UserCheckIcon,
+} from "@/components/Icons";
+
+const SEVERITY_BADGE: Record<string, string> = {
+  critical: "bg-red-50 text-red-700 border-red-200",
+  high: "bg-orange-50 text-orange-700 border-orange-200",
+  medium: "bg-amber-50 text-amber-700 border-amber-200",
+  low: "bg-slate-100 text-slate-600 border-slate-200",
+};
+
+function nowTime() {
+  return new Date().toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export default function HomePage() {
+  const [openCaseId, setOpenCaseId] = useState<string | null>(null);
+
+  const activeScenario: Scenario =
+    DEMO_SCENARIOS.find((s) => s.id === openCaseId) || DEMO_SCENARIOS[0];
+
+  const [messagesByTicket, setMessagesByTicket] = useState<
+    Record<string, ChatMessage[]>
+  >(() => {
+    const initial: Record<string, ChatMessage[]> = {};
+    for (const sc of DEMO_SCENARIOS) {
+      initial[sc.id] = sc.initialMessages;
+    }
+    return initial;
+  });
+
+  const [simulatingClient, setSimulatingClient] = useState(false);
+  const [contextExpanded, setContextExpanded] = useState(false);
+
+  const [composerText, setComposerText] = useState("");
+  const [optionalNote, setOptionalNote] = useState("");
+  const [suggestedReply, setSuggestedReply] = useState("");
+  const [loadingDraft, setLoadingDraft] = useState(false);
+  const [insertedReply, setInsertedReply] = useState(false);
+
+  // Only populated when TSR's manual message is flagged on Send
+  const [flaggedAnalysis, setFlaggedAnalysis] = useState<AnalysisResult | null>(
+    null
+  );
+  const [expandedTraps, setExpandedTraps] = useState<Record<string, boolean>>(
+    {}
+  );
+  const [smeRequested, setSmeRequested] = useState(false);
+  const [reviewWarning, setReviewWarning] = useState<string | null>(null);
+  const [reviewingSend, setReviewingSend] = useState(false);
+
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const currentMessages = messagesByTicket[activeScenario.id] || [];
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [currentMessages.length, simulatingClient, openCaseId]);
+
+  function buildThreadText(msgs: ChatMessage[]): string {
+    const lines = msgs
+      .filter((m) => m.sender !== "system")
+      .map((m) => `[${m.timestamp}] ${m.name}: ${m.text}`);
+    if (activeScenario.internalNotes) {
+      lines.push(`[Internal Note]: ${activeScenario.internalNotes}`);
+    }
+    return lines.join("\n");
+  }
+
+  function handleOpenCase(id: string) {
+    setOpenCaseId(id);
+    setOptionalNote("");
+    setSuggestedReply("");
+    setComposerText("");
+    setFlaggedAnalysis(null);
+    setExpandedTraps({});
+    setInsertedReply(false);
+    setSmeRequested(false);
+    setReviewWarning(null);
+    setContextExpanded(false);
+  }
+
+  function toggleTrapExpand(trapId: TrapId) {
+    setExpandedTraps((prev) => ({ ...prev, [trapId]: !prev[trapId] }));
+  }
+
+  // Generate a short, sweet, safe reply directly (no self-analysis!)
+  async function handleDraftReply() {
+    setLoadingDraft(true);
+    setInsertedReply(false);
+    setFlaggedAnalysis(null);
+    setReviewWarning(null);
+
+    try {
+      const res = await fetch("/api/guardian", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "draft",
+          input: {
+            ticketThread: buildThreadText(currentMessages),
+            agentPrompt: optionalNote.trim(),
+            draft: activeScenario.initialDraft,
+            environmentConstraints: activeScenario.environmentConstraints,
+            clientSentiment: activeScenario.clientSentiment,
+            priority: activeScenario.priority,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (data.source === "litellm" && data.draft) {
+        setSuggestedReply(data.draft);
+      } else {
+        // Offline fallback: clean & concise version
+        setSuggestedReply(
+          applyAllShields(
+            activeScenario.initialDraft,
+            activeScenario.expectedTraps.map((t) => ({
+              trapId: t,
+              title: t,
+              severity: "medium",
+              confidence: 90,
+              plainAlert: "",
+              whyItMatters: "",
+              evidenceSpan: "",
+              guidance: "",
+              shieldActionLabel: "",
+              smeRole: "",
+            })),
+            {
+              ticketThread: buildThreadText(currentMessages),
+              agentPrompt: optionalNote.trim(),
+              draft: activeScenario.initialDraft,
+              environmentConstraints: activeScenario.environmentConstraints,
+              clientSentiment: activeScenario.clientSentiment,
+              priority: activeScenario.priority,
+            }
+          )
+        );
+      }
+    } finally {
+      setLoadingDraft(false);
+    }
+  }
+
+  function handleInsertIntoComposer() {
+    if (!suggestedReply) return;
+    setComposerText(suggestedReply);
+    setInsertedReply(true);
+    setFlaggedAnalysis(null);
+    setReviewWarning(null);
+  }
+
+  async function triggerCustomerReply(
+    ticketId: string,
+    scenario: Scenario,
+    updatedMsgs: ChatMessage[]
+  ) {
+    setSimulatingClient(true);
+    try {
+      const lines = updatedMsgs
+        .filter((m) => m.sender !== "system")
+        .map((m) => `[${m.timestamp}] ${m.name}: ${m.text}`);
+      const res = await fetch("/api/guardian", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "simulate_customer",
+          input: {
+            ticketThread: lines.join("\n"),
+            agentPrompt: "",
+            draft: "",
+            environmentConstraints: scenario.environmentConstraints,
+            clientSentiment: scenario.clientSentiment,
+            priority: scenario.priority,
+            customerName: scenario.customerName,
+            customerRole: scenario.customerRole,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (data.reply) {
+        const custMsg: ChatMessage = {
+          id: `c-${Date.now()}`,
+          sender: "customer",
+          name: scenario.customerName,
+          text: data.reply,
+          timestamp: nowTime(),
+        };
+        setMessagesByTicket((prev) => ({
+          ...prev,
+          [ticketId]: [...(prev[ticketId] || []), custMsg],
+        }));
+      }
+    } finally {
+      setSimulatingClient(false);
+    }
+  }
+
+  async function deliverMessage(textToSend: string, wasClean: boolean) {
+    const ticketId = activeScenario.id;
+    const scenario = activeScenario;
+
+    const tsrMsg: ChatMessage = {
+      id: `tsr-${Date.now()}`,
+      sender: "tsr",
+      name: "You",
+      text: textToSend,
+      timestamp: nowTime(),
+      shielded: wasClean,
+    };
+
+    const nextMsgs = [...currentMessages, tsrMsg];
+    setMessagesByTicket((prev) => ({
+      ...prev,
+      [ticketId]: nextMsgs,
+    }));
+    setComposerText("");
+    setFlaggedAnalysis(null);
+    setSuggestedReply("");
+    setInsertedReply(false);
+    setSmeRequested(false);
+    setReviewWarning(null);
+
+    setTimeout(() => {
+      triggerCustomerReply(ticketId, scenario, nextMsgs);
+    }, 450);
+  }
+
+  async function handleSendToCustomer() {
+    const textToSend = composerText.trim();
+    if (!textToSend) return;
+
+    // If TSR inserted the AI-drafted reply without editing it, send immediately!
+    if (insertedReply && textToSend === suggestedReply.trim()) {
+      await deliverMessage(textToSend, true);
+      return;
+    }
+
+    // Otherwise, review the TSR's manually typed/edited message before sending
+    setReviewingSend(true);
+    setReviewWarning(null);
+    try {
+      const res = await fetch("/api/guardian", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "analyze",
+          input: {
+            ticketThread: buildThreadText(currentMessages),
+            agentPrompt: optionalNote.trim(),
+            draft: textToSend,
+            environmentConstraints: activeScenario.environmentConstraints,
+            clientSentiment: activeScenario.clientSentiment,
+            priority: activeScenario.priority,
+          },
+        }),
+      });
+      const result = (await res.json()) as AnalysisResult;
+
+      if (result.traps.length > 0) {
+        setFlaggedAnalysis(result);
+        setExpandedTraps({});
+        setSuggestedReply(
+          result.source === "litellm" && result.shieldedDraft
+            ? result.shieldedDraft
+            : applyAllShields(textToSend, result.traps, {
+                ticketThread: buildThreadText(currentMessages),
+                agentPrompt: optionalNote.trim(),
+                draft: textToSend,
+                environmentConstraints: activeScenario.environmentConstraints,
+                clientSentiment: activeScenario.clientSentiment,
+                priority: activeScenario.priority,
+              })
+        );
+        setReviewWarning(
+          `Paused send: ${result.traps.length} issue(s) found (${result.traps
+            .map((t) => t.trapId.replace("_", " "))
+            .join(", ")}). Check the safer reply on the right.`
+        );
+        return;
+      }
+
+      await deliverMessage(textToSend, true);
+    } finally {
+      setReviewingSend(false);
+    }
+  }
+
+  const aiBusy = loadingDraft || reviewingSend;
+
+  // =========================================================
+  // SCREEN 1: Salesforce White & Blue Case Inbox
+  // =========================================================
+  if (!openCaseId) {
+    return (
+      <div className="h-screen w-screen overflow-hidden bg-[#f3f3f3] text-[#181818] flex items-center justify-center p-4">
+        <div className="w-full max-w-3xl h-[88vh] rounded-lg border border-[#dddbda] border-t-[3px] border-t-[#0176d3] bg-white flex flex-col overflow-hidden shadow-md animate-panel-in">
+          {/* Welcome Back Header */}
+          <div className="shrink-0 px-6 py-4 border-b border-[#e5e5e5] bg-white flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-[#0176d3] text-white flex items-center justify-center shadow-sm">
+                <ShieldIcon className="w-5 h-5" />
+              </div>
+              <div>
+                <h1 className="text-base font-bold text-[#181818]">
+                  Welcome back, Alex
+                </h1>
+                <p className="text-xs text-[#706e6b]">
+                  Service Console • Select an open case to start chatting
+                </p>
+              </div>
+            </div>
+            <span className="text-[11px] px-2.5 py-1 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] font-semibold">
+              {DEMO_SCENARIOS.length} Active Cases
+            </span>
+          </div>
+
+          {/* Case List */}
+          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#ecebea]">
+            {DEMO_SCENARIOS.map((sc) => {
+              const msgs = messagesByTicket[sc.id] || [];
+              const lastMsg = [...msgs]
+                .reverse()
+                .find((m) => m.sender !== "system");
+              const isP1 = sc.priority.startsWith("P1");
+              const isOnline = !sc.priority.startsWith("P3");
+
+              return (
+                <button
+                  key={sc.id}
+                  onClick={() => handleOpenCase(sc.id)}
+                  className="w-full px-6 py-3.5 flex items-center gap-4 text-left hover:bg-[#f8fafc] active:scale-[0.995] transition-all group"
+                >
+                  {/* Avatar with Messenger Online Dot */}
+                  <div className="relative shrink-0">
+                    <div className="w-10 h-10 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] text-xs font-bold flex items-center justify-center">
+                      {sc.customerInitials}
+                    </div>
+                    <span
+                      className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${
+                        isOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
+                      }`}
+                    />
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-sm font-semibold text-[#181818] truncate group-hover:text-[#0176d3] transition-colors">
+                          {sc.customerName}
+                        </span>
+                        <span className="text-[11px] font-mono text-[#706e6b] shrink-0">
+                          {sc.ticketId}
+                        </span>
+                        <span
+                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0 ${
+                            isP1
+                              ? "bg-red-50 text-red-700 border-red-200"
+                              : "bg-[#f3f3f3] text-[#444444] border-[#dddbda]"
+                          }`}
+                        >
+                          {sc.priority.split(" ")[0]}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-[#706e6b] shrink-0">
+                        {lastMsg?.timestamp || sc.slaRemaining}
+                      </span>
+                    </div>
+
+                    <div className="text-xs font-medium text-[#3e3e3c] truncate mt-0.5">
+                      {sc.title}
+                    </div>
+                    <p className="text-xs text-[#706e6b] truncate mt-0.5">
+                      {lastMsg ? `${lastMsg.name}: ${lastMsg.text}` : sc.customerRole}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const isCustomerOnline = !activeScenario.priority.startsWith("P3");
+
+  // =========================================================
+  // SCREEN 2: Salesforce White & Blue Conversation Widget
+  // =========================================================
+  return (
+    <div className="h-screen w-screen overflow-hidden bg-[#f3f3f3] text-[#181818] p-3 grid grid-cols-1 lg:grid-cols-12 gap-3">
+      {/* LEFT WIDGET: Salesforce Conversation Component (8 cols) */}
+      <section className="lg:col-span-8 flex flex-col h-full min-h-0 rounded-lg border border-[#dddbda] border-t-[3px] border-t-[#0176d3] bg-white overflow-hidden shadow-sm">
+        {/* SLDS Conversation Header */}
+        <div className="shrink-0 px-4 py-2.5 border-b border-[#e5e5e5] bg-white space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setOpenCaseId(null)}
+                className="px-2.5 py-1 rounded border border-[#dddbda] bg-white hover:bg-[#f3f3f3] active:scale-[0.97] text-xs font-medium text-[#0176d3] transition-all"
+              >
+                ← Cases
+              </button>
+
+              {/* Contact Avatar with Messenger Online Dot */}
+              <div className="relative shrink-0">
+                <div className="w-9 h-9 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] text-xs font-bold flex items-center justify-center">
+                  {activeScenario.customerInitials}
+                </div>
+                <span
+                  className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white ${
+                    isCustomerOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
+                  }`}
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-[#181818]">
+                    {activeScenario.customerName}
+                  </span>
+                  {/* Messenger-style small circle badge beside name */}
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#444444]">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        isCustomerOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
+                      }`}
+                    />
+                    {isCustomerOnline ? "Online" : "Offline"}
+                  </span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#f3f3f3] border border-[#dddbda] text-[#706e6b]">
+                    {activeScenario.ticketId}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#706e6b]">
+                  {activeScenario.customerRole} • {activeScenario.title}
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setContextExpanded((v) => !v)}
+              className="px-2.5 py-1 rounded border border-[#dddbda] bg-white hover:bg-[#f3f3f3] active:scale-[0.97] text-[11px] font-medium text-[#444444] transition-all"
+            >
+              {contextExpanded ? "Case Details ▲" : "Case Details ▼"}
+            </button>
+          </div>
+
+          {contextExpanded && (
+            <div className="pt-2 border-t border-[#ecebea] space-y-1.5 text-[11px] animate-panel-in">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[#706e6b] font-medium">Environment:</span>
+                {activeScenario.environmentConstraints.map((c) => (
+                  <span
+                    key={c}
+                    className="px-2 py-0.5 rounded bg-[#f3f3f3] border border-[#dddbda] text-[#3e3e3c] font-mono text-[10px]"
+                  >
+                    {c}
+                  </span>
+                ))}
+              </div>
+              <div className="text-[#5c4813] text-[11px] bg-[#fef7e0] border border-[#f5d576] rounded px-2.5 py-1.5">
+                <strong>Internal Note:</strong> {activeScenario.internalNotes}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* SLDS Conversation Feed */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4 bg-[#fafaf9]">
+          <div className="flex justify-center">
+            <span className="text-[10px] font-semibold uppercase tracking-wider px-3 py-0.5 rounded-full bg-white border border-[#dddbda] text-[#706e6b]">
+              Today • Messaging Session
+            </span>
+          </div>
+
+          {currentMessages.map((msg) => {
+            if (msg.sender === "system") {
+              return (
+                <div key={msg.id} className="flex justify-center animate-message-in">
+                  <span className="text-[11px] px-3 py-1 rounded bg-[#eef4ff] border border-[#c9dfff] text-[#014486]">
+                    {msg.text}
+                  </span>
+                </div>
+              );
+            }
+
+            const isTsr = msg.sender === "tsr";
+            if (isTsr) {
+              return (
+                <div
+                  key={msg.id}
+                  className="flex flex-col items-end animate-message-in"
+                >
+                  <div className="max-w-[74%] rounded-xl rounded-br-none px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap bg-[#0176d3] text-white shadow-sm">
+                    {msg.text}
+                  </div>
+                  <div className="flex items-center gap-1.5 mt-1 text-[10px] text-[#706e6b]">
+                    <span>{msg.name}</span>
+                    <span>• {msg.timestamp}</span>
+                    {msg.shielded && (
+                      <span className="text-[#2e844a] font-semibold">
+                        • Verified
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
+            // Inbound Customer Message with Avatar beside bubble
+            return (
+              <div
+                key={msg.id}
+                className="flex items-end gap-2.5 animate-message-in"
+              >
+                <div className="relative shrink-0 mb-4">
+                  <div
+                    className="w-7 h-7 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] text-[10px] font-bold flex items-center justify-center"
+                    title={msg.name}
+                  >
+                    {activeScenario.customerInitials}
+                  </div>
+                  <span
+                    className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#fafaf9] ${
+                      isCustomerOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
+                    }`}
+                  />
+                </div>
+                <div className="flex flex-col items-start max-w-[74%]">
+                  <div className="rounded-xl rounded-bl-none px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap bg-white border border-[#dddbda] text-[#181818] shadow-xs">
+                    {msg.text}
+                  </div>
+                  <div className="flex items-center gap-1.5 mt-1 text-[10px] text-[#706e6b]">
+                    <span className="font-semibold text-[#3e3e3c]">
+                      {msg.name}
+                    </span>
+                    <span>• {msg.timestamp}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {simulatingClient && (
+            <div className="flex items-end gap-2.5 animate-message-in">
+              <div className="w-7 h-7 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] text-[10px] font-bold flex items-center justify-center shrink-0 mb-4">
+                {activeScenario.customerInitials}
+              </div>
+              <div className="flex flex-col items-start">
+                <div className="rounded-xl rounded-bl-none px-4 py-3 bg-white border border-[#dddbda] flex items-center gap-1.5 shadow-xs">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#706e6b] animate-bounce [animation-delay:-0.3s]" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#706e6b] animate-bounce [animation-delay:-0.15s]" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#706e6b] animate-bounce" />
+                </div>
+                <div className="mt-1 text-[10px] text-[#706e6b]">
+                  {activeScenario.customerName} is typing...
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div ref={chatEndRef} />
+        </div>
+
+        {/* SLDS Composer Footer */}
+        <div className="shrink-0 p-3.5 border-t border-[#e5e5e5] bg-white space-y-2">
+          {reviewWarning && (
+            <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800 flex items-center justify-between gap-2 animate-panel-in">
+              <span>{reviewWarning}</span>
+              <button
+                onClick={() => deliverMessage(composerText.trim(), false)}
+                className="shrink-0 px-2.5 py-0.5 rounded bg-white hover:bg-red-100 border border-red-200 text-[10px] font-semibold text-red-800 active:scale-[0.97] transition-all"
+              >
+                Send Anyway
+              </button>
+            </div>
+          )}
+
+          <textarea
+            rows={3}
+            value={composerText}
+            onChange={(e) => {
+              setComposerText(e.target.value);
+              setReviewWarning(null);
+              if (e.target.value.trim() !== suggestedReply.trim()) {
+                setInsertedReply(false);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                handleSendToCustomer();
+              }
+            }}
+            placeholder="Write a message..."
+            className="w-full rounded border border-[#dddbda] bg-white p-2.5 text-xs text-[#181818] placeholder:text-[#706e6b] focus:outline-none focus:border-[#0176d3] focus:ring-2 focus:ring-[#0176d3]/20 resize-none transition-all"
+          />
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[11px] text-[#706e6b]">
+              {reviewingSend ? (
+                <span className="text-[#0176d3] font-medium">
+                  Checking message before sending...
+                </span>
+              ) : insertedReply ? (
+                <span className="text-[#2e844a] font-medium flex items-center gap-1">
+                  <CheckCircleIcon className="w-3.5 h-3.5" />
+                  Reply ready to send
+                </span>
+              ) : (
+                <span>Enter to send</span>
+              )}
+            </div>
+
+            <button
+              onClick={handleSendToCustomer}
+              disabled={!composerText.trim() || reviewingSend}
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-xs font-semibold disabled:opacity-40 transition-all"
+            >
+              <SendIcon className="w-3.5 h-3.5" />
+              {reviewingSend ? "Checking..." : "Send"}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* RIGHT WIDGET: Salesforce Service Replies (4 cols) */}
+      <aside className="lg:col-span-4 flex flex-col h-full min-h-0 rounded-lg border border-[#dddbda] border-t-[3px] border-t-[#0176d3] bg-white overflow-hidden shadow-sm">
+        {/* SLDS Card Header */}
+        <div className="shrink-0 p-3.5 border-b border-[#e5e5e5] bg-white space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-5 h-5 rounded bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] flex items-center justify-center">
+                <ShieldCheckIcon className="w-3.5 h-3.5" />
+              </div>
+              <span className="text-xs font-bold text-[#181818]">
+                Service Replies
+              </span>
+            </div>
+            {flaggedAnalysis && (
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 animate-panel-in">
+                Review Needed
+              </span>
+            )}
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={optionalNote}
+              onChange={(e) => setOptionalNote(e.target.value)}
+              placeholder="Optional instruction..."
+              className="flex-1 min-w-0 rounded border border-[#dddbda] bg-white px-2.5 py-1.5 text-xs text-[#181818] placeholder:text-[#706e6b] focus:outline-none focus:border-[#0176d3] transition-all"
+            />
+            <button
+              onClick={handleDraftReply}
+              disabled={aiBusy}
+              className="px-3 py-1.5 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-xs font-semibold shrink-0 disabled:opacity-50 transition-all"
+            >
+              {loadingDraft ? "Drafting..." : "Draft Reply"}
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 bg-[#fafaf9]">
+          {aiBusy ? (
+            <div className="space-y-3 animate-panel-in">
+              <div className="rounded border border-[#dddbda] bg-white p-3.5 space-y-2.5">
+                <div className="text-xs font-medium text-[#0176d3]">
+                  {reviewingSend
+                    ? "Checking your message..."
+                    : "Drafting a short, safe reply..."}
+                </div>
+                <div className="h-2.5 rounded slds-shimmer w-4/5" />
+                <div className="h-2.5 rounded slds-shimmer w-3/5" />
+              </div>
+            </div>
+          ) : !suggestedReply && !flaggedAnalysis ? (
+            <div className="rounded border border-dashed border-[#dddbda] bg-white p-6 text-center space-y-1.5">
+              <p className="text-xs font-semibold text-[#3e3e3c]">
+                Ready to draft
+              </p>
+              <p className="text-[11px] text-[#706e6b]">
+                Click <strong>Draft Reply</strong> for a short, customer-ready response—or type your own in the chat.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3 animate-panel-in">
+              {/* Show Flagged Issues ONLY when TSR's manual message was caught */}
+              {flaggedAnalysis && flaggedAnalysis.traps.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#706e6b]">
+                      Issues in Your Message ({flaggedAnalysis.traps.length})
+                    </span>
+                    {flaggedAnalysis.recommendedSmes.length > 0 && (
+                      <button
+                        onClick={() => setSmeRequested(true)}
+                        disabled={smeRequested}
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded border active:scale-[0.97] transition-all ${
+                          smeRequested
+                            ? "bg-[#ebf7ee] text-[#2e844a] border-[#b7e1c2]"
+                            : "bg-white hover:bg-[#f3f3f3] text-[#0176d3] border-[#dddbda]"
+                        }`}
+                      >
+                        {smeRequested
+                          ? `✓ Routed to ${flaggedAnalysis.recommendedSmes[0]}`
+                          : `Route: ${flaggedAnalysis.recommendedSmes[0]}`}
+                      </button>
+                    )}
+                  </div>
+
+                  {flaggedAnalysis.traps.map((trap) => {
+                    const isOpen = Boolean(expandedTraps[trap.trapId]);
+                    return (
+                      <div
+                        key={trap.trapId}
+                        className="rounded border border-[#dddbda] bg-white overflow-hidden"
+                      >
+                        <button
+                          onClick={() => toggleTrapExpand(trap.trapId)}
+                          className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[#f8fafc] transition-colors"
+                        >
+                          <span className="text-xs font-medium text-[#181818] truncate">
+                            {trap.title}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded border ${
+                                SEVERITY_BADGE[trap.severity]
+                              }`}
+                            >
+                              {trap.severity}
+                            </span>
+                            <span className="text-[10px] text-[#706e6b]">
+                              {isOpen ? "▲" : "▼"}
+                            </span>
+                          </div>
+                        </button>
+
+                        {isOpen && (
+                          <div className="px-3 pb-2.5 pt-1.5 border-t border-[#ecebea] space-y-1 animate-panel-in">
+                            <p className="text-[11px] text-[#444444] leading-relaxed">
+                              {trap.plainAlert}
+                            </p>
+                            <div className="text-[10px] text-[#0176d3] flex items-center gap-1">
+                              <UserCheckIcon className="w-3 h-3" />
+                              SME: {trap.smeRole}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Short & Sweet Suggested Reply */}
+              {suggestedReply && (
+                <div className="rounded border border-[#dddbda] bg-white p-3 space-y-2 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#181818]">
+                      {flaggedAnalysis ? "Safer Reply" : "Suggested Reply"}
+                    </span>
+                    <button
+                      onClick={handleInsertIntoComposer}
+                      className="px-2.5 py-1 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-[11px] font-semibold transition-all"
+                    >
+                      {insertedReply ? "✓ Inserted" : "Insert into Composer"}
+                    </button>
+                  </div>
+                  <textarea
+                    rows={5}
+                    value={suggestedReply}
+                    onChange={(e) => {
+                      setSuggestedReply(e.target.value);
+                      if (insertedReply) setComposerText(e.target.value);
+                    }}
+                    className="w-full rounded border border-[#dddbda] bg-[#fafaf9] p-2.5 text-xs text-[#181818] leading-relaxed focus:outline-none focus:border-[#0176d3] resize-none transition-all"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

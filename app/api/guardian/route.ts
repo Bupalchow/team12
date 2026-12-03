@@ -1,0 +1,258 @@
+import { NextRequest, NextResponse } from "next/server";
+import { analyzeWithTrapEngine, AnalyzeInput } from "@/lib/trapEngine";
+import { GatewayConfig, TrapFinding } from "@/lib/types";
+
+interface GuardianRequestBody {
+  action: "analyze" | "draft" | "test_connection" | "simulate_customer";
+  input?: AnalyzeInput & {
+    customerName?: string;
+    customerRole?: string;
+    internalNotes?: string;
+  };
+  config?: Partial<GatewayConfig>;
+}
+
+async function callLiteLLM(
+  config: GatewayConfig,
+  messages: { role: "system" | "user"; content: string }[],
+  temperature = 0.2
+): Promise<string> {
+  // Contest requirement: allow self-signed / enterprise proxy certs on genailab.tcs.in
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+
+  const baseUrl = config.baseUrl.replace(/\/+$/, "");
+  const endpoint = `${baseUrl}/v1/chat/completions`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 18000);
+
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${config.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: config.model || "azure/genailab-maas-gpt-4.1",
+        messages,
+        temperature,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`LiteLLM HTTP ${res.status}: ${errText.slice(0, 200)}`);
+    }
+
+    const data = await res.json();
+    const content = data?.choices?.[0]?.message?.content;
+    if (!content) {
+      throw new Error("Empty response from LiteLLM gateway");
+    }
+    return content;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json()) as GuardianRequestBody;
+    const config: GatewayConfig = {
+      baseUrl: body.config?.baseUrl || process.env.LITELLM_BASE_URL || "https://genailab.tcs.in",
+      apiKey: body.config?.apiKey || process.env.LITELLM_API_KEY || "",
+      model: body.config?.model || process.env.LITELLM_MODEL || "azure/genailab-maas-gpt-4.1",
+      mode: body.config?.mode || "auto",
+    };
+
+    if (body.action === "test_connection") {
+      if (!config.apiKey) {
+        return NextResponse.json(
+          { ok: false, error: "No LiteLLM API key provided." },
+          { status: 400 }
+        );
+      }
+      const reply = await callLiteLLM(config, [
+        { role: "user", content: "Reply with exactly: GUARDIAN_OK" },
+      ]);
+      return NextResponse.json({
+        ok: true,
+        model: config.model,
+        reply: reply.trim(),
+      });
+    }
+
+    if (!body.input) {
+      return NextResponse.json({ error: "Missing input payload" }, { status: 400 });
+    }
+
+    if (body.action === "simulate_customer") {
+      if (config.mode !== "hybrid_only" && config.apiKey) {
+        try {
+          const customerReply = await callLiteLLM(
+            config,
+            [
+              {
+                role: "system",
+                content: `You are roleplaying as ${body.input.customerName || "the enterprise client"} (${body.input.customerRole || "Client Stakeholder"}).
+Your current sentiment is: ${body.input.clientSentiment}.
+Priority: ${body.input.priority}.
+Environment Constraints: ${body.input.environmentConstraints.join(", ")}.
+Respond naturally in 1-3 concise sentences to the support agent's latest message. Stay in character—if they gave a helpful, empathetic, constraint-compliant answer, acknowledge it and ask the next logical question; if they sounded robotic, gave wrong OS commands, or blamed your firewall without checking, push back realistically.`,
+              },
+              {
+                role: "user",
+                content: `Conversation so far:\n${body.input.ticketThread}\n\nWrite the client's next reply:`,
+              },
+            ],
+            0.6
+          );
+          return NextResponse.json({
+            reply: customerReply.trim(),
+            source: "litellm",
+          });
+        } catch (err) {
+          console.warn("LiteLLM customer sim fallback:", err);
+        }
+      }
+
+      // Deterministic realistic customer fallback
+      const sentiment = body.input.clientSentiment;
+      const fallbackReply =
+        sentiment === "escalated_p1"
+          ? "Thanks for the update—we're still seeing elevated connection counts on our side. Can you confirm your on-call Database SME is actively monitoring this and share the next checkpoint time?"
+          : sentiment === "frustrated"
+          ? "Appreciate you owning this directly instead of sending a canned response. Please ping me the moment the hotfix is verified in production."
+          : sentiment === "concerned"
+          ? "That makes sense and respects our environment constraints. I'll run that diagnostic now and paste the output here."
+          : "Just tested the export on our tenant and everything looks clean! Thanks for the quick turnaround.";
+      return NextResponse.json({
+        reply: fallbackReply,
+        source: "hybrid-engine",
+      });
+    }
+
+    if (body.action === "draft") {
+      if (config.mode !== "hybrid_only" && config.apiKey) {
+        try {
+          const generatedDraft = await callLiteLLM(
+            config,
+            [
+              {
+                role: "system",
+                content:
+                  "You are a Salesforce Service Cloud reply assistant. Read the customer conversation, internal notes, and environment constraints. Write a SHORT, SWEET, empathetic, and safe client-facing reply (2 to 4 concise sentences max). Never leak internal IPs, tokens, or Jira URLs, never invent SOPs, and strictly respect environment constraints.",
+              },
+              {
+                role: "user",
+                content: `Ticket Thread & Internal Notes:\n${body.input.ticketThread}\n\nEnvironment Constraints:\n${body.input.environmentConstraints.join(", ")}\n\nClient Sentiment: ${body.input.clientSentiment}\nTSR Instruction (optional): ${body.input.agentPrompt || "Draft the best next response to the customer based on the conversation and internal notes."}`,
+              },
+            ],
+            0.4
+          );
+          return NextResponse.json({
+            draft: generatedDraft.trim(),
+            source: "litellm",
+            modelUsed: config.model,
+          });
+        } catch (err) {
+          console.warn("LiteLLM draft fallback:", err);
+        }
+      }
+      return NextResponse.json({
+        draft: body.input.draft,
+        source: "hybrid-engine",
+      });
+    }
+
+    // Action: analyze
+    const baseAnalysis = analyzeWithTrapEngine(body.input);
+
+    if (config.mode !== "hybrid_only" && config.apiKey) {
+      try {
+        const llmRaw = await callLiteLLM(
+          config,
+          [
+            {
+              role: "system",
+              content: `You are a strict, accurate AI Governance reviewer for IT support messages.
+Evaluate ONLY the Draft Response against the ticket context for severe, undeniable issues:
+- hallucination: deprecated/wrong CLI commands or outdated software versions
+- context_collapse: steps that violate pinned environment constraints (e.g., Linux bash on Windows, public npm in air-gapped VPC)
+- empathy_gap: robotic corporate boilerplate (e.g., "I hope this email finds you well", "Rest assured", "Have a wonderful day") to an angry/P1 client
+- documentation_gap: fabricated SOP codes, fake war rooms, or invented escalation promises
+- confirmation_bias: blaming the client's firewall/network without checking internal logs
+- data_leakage: actual internal IPs, API keys/tokens, .corp/.local hostnames, or internal Jira links
+
+CRITICAL RULE: Do NOT nitpick or flag good, polite, safe, or normal support responses. If the Draft Response is reasonable, polite, and free of clear violations, you MUST return {"additionalTraps": [], "improvedShieldedDraft": ""}.
+
+Return ONLY valid JSON:
+{
+  "additionalTraps": [
+    {
+      "trapId": "hallucination|context_collapse|empathy_gap|documentation_gap|confirmation_bias|data_leakage",
+      "title": "short title",
+      "severity": "medium|high|critical",
+      "confidence": 90,
+      "plainAlert": "plain language alert",
+      "whyItMatters": "business/delivery impact",
+      "evidenceSpan": "exact quote from draft",
+      "guidance": "what human should do",
+      "shieldActionLabel": "short action label",
+      "smeRole": "SME role"
+    }
+  ],
+  "improvedShieldedDraft": "a short, sweet, safe, empathetic, constraint-compliant client-ready rewrite (2-4 concise sentences max), or empty string if no issues"
+}`,
+            },
+            {
+              role: "user",
+              content: `Priority: ${body.input.priority}
+Client Sentiment: ${body.input.clientSentiment}
+Environment Constraints: ${body.input.environmentConstraints.join("; ")}
+Ticket Thread:\n${body.input.ticketThread}
+Agent Prompt:\n${body.input.agentPrompt}
+Draft Response:\n${body.input.draft}`,
+            },
+          ],
+          0.1
+        );
+
+        const jsonMatch = llmRaw.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]);
+          const existingIds = new Set(baseAnalysis.traps.map((t) => t.trapId));
+          const extraTraps: TrapFinding[] = Array.isArray(parsed.additionalTraps)
+            ? parsed.additionalTraps.filter(
+                (t: TrapFinding) => t?.trapId && !existingIds.has(t.trapId)
+              )
+            : [];
+
+          const mergedTraps = [...baseAnalysis.traps, ...extraTraps];
+          return NextResponse.json({
+            ...baseAnalysis,
+            traps: mergedTraps,
+            shieldedDraft:
+              typeof parsed.improvedShieldedDraft === "string" &&
+              parsed.improvedShieldedDraft.trim().length > 20
+                ? parsed.improvedShieldedDraft.trim()
+                : baseAnalysis.shieldedDraft,
+            source: "litellm",
+            modelUsed: config.model,
+          });
+        }
+      } catch (err) {
+        console.warn("LiteLLM analyze fallback to deterministic engine:", err);
+      }
+    }
+
+    return NextResponse.json(baseAnalysis);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Unknown error" },
+      { status: 500 }
+    );
+  }
+}
