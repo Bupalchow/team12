@@ -3,7 +3,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { DEMO_SCENARIOS } from "@/lib/scenarios";
 import { applyAllShields } from "@/lib/trapEngine";
-import { AnalysisResult, ChatMessage, Scenario, TrapId } from "@/lib/types";
+import {
+  AnalysisResult,
+  ChatMessage,
+  ExtractedDetails,
+  Scenario,
+  TrapId,
+} from "@/lib/types";
 import {
   CheckCircleIcon,
   SendIcon,
@@ -43,6 +49,18 @@ export default function HomePage() {
   });
 
   const [simulatingClient, setSimulatingClient] = useState(false);
+  const [extractingDetails, setExtractingDetails] = useState(false);
+  const [extractedDetailsByTicket, setExtractedDetailsByTicket] = useState<
+    Record<string, ExtractedDetails>
+  >(() => {
+    const initial: Record<string, ExtractedDetails> = {};
+    for (const sc of DEMO_SCENARIOS) {
+      if (sc.preExtractedDetails) {
+        initial[sc.id] = sc.preExtractedDetails;
+      }
+    }
+    return initial;
+  });
   const [contextExpanded, setContextExpanded] = useState(false);
 
   const [composerText, setComposerText] = useState("");
@@ -220,6 +238,7 @@ export default function HomePage() {
       text: textToSend,
       timestamp: nowTime(),
       shielded: wasClean,
+      aiTag: insertedReply ? "AI Assisted" : undefined,
     };
 
     const nextMsgs = [...currentMessages, tsrMsg];
@@ -237,6 +256,119 @@ export default function HomePage() {
     setTimeout(() => {
       triggerCustomerReply(ticketId, scenario, nextMsgs);
     }, 450);
+  }
+
+  async function handleAutoExtractDetails() {
+    if (extractingDetails || simulatingClient) return;
+    const ticketId = activeScenario.id;
+    const scenario = activeScenario;
+
+    setExtractingDetails(true);
+    try {
+      // 1. Intake Agent asks customer for missing details
+      const askRes = await fetch("/api/guardian", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "extract_details",
+          input: {
+            ticketThread: buildThreadText(currentMessages),
+            agentPrompt: "",
+            draft: "",
+            environmentConstraints: scenario.environmentConstraints,
+            clientSentiment: scenario.clientSentiment,
+            priority: scenario.priority,
+          },
+        }),
+      });
+      const askData = await askRes.json();
+      const intakeMsg: ChatMessage = {
+        id: `intake-${Date.now()}`,
+        sender: "tsr",
+        name: "Intake Agent",
+        text: askData.question,
+        timestamp: nowTime(),
+        shielded: true,
+        aiTag: "AI • Auto-Intake",
+      };
+      const msgsAfterAsk = [...currentMessages, intakeMsg];
+      setMessagesByTicket((prev) => ({
+        ...prev,
+        [ticketId]: msgsAfterAsk,
+      }));
+
+      // 2. Customer replies with details (with typing indicator)
+      setSimulatingClient(true);
+      const lines = msgsAfterAsk
+        .filter((m) => m.sender !== "system")
+        .map((m) => `[${m.timestamp}] ${m.name}: ${m.text}`);
+
+      const custRes = await fetch("/api/guardian", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "simulate_customer",
+          input: {
+            ticketThread: lines.join("\n"),
+            agentPrompt: "",
+            draft: "",
+            environmentConstraints: scenario.environmentConstraints,
+            clientSentiment: scenario.clientSentiment,
+            priority: scenario.priority,
+            customerName: scenario.customerName,
+            customerRole: scenario.customerRole,
+          },
+        }),
+      });
+      const custData = await custRes.json();
+      setSimulatingClient(false);
+
+      let finalMsgs = msgsAfterAsk;
+      if (custData.reply) {
+        const custMsg: ChatMessage = {
+          id: `c-intake-${Date.now()}`,
+          sender: "customer",
+          name: scenario.customerName,
+          text: custData.reply,
+          timestamp: nowTime(),
+        };
+        finalMsgs = [...msgsAfterAsk, custMsg];
+        setMessagesByTicket((prev) => ({
+          ...prev,
+          [ticketId]: finalMsgs,
+        }));
+      }
+
+      // 3. Summarize extracted details into Case Details
+      const sumLines = finalMsgs
+        .filter((m) => m.sender !== "system")
+        .map((m) => `[${m.timestamp}] ${m.name}: ${m.text}`);
+      const sumRes = await fetch("/api/guardian", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "summarize_details",
+          input: {
+            ticketThread: sumLines.join("\n"),
+            agentPrompt: "",
+            draft: "",
+            environmentConstraints: scenario.environmentConstraints,
+            clientSentiment: scenario.clientSentiment,
+            priority: scenario.priority,
+          },
+        }),
+      });
+      const sumData = await sumRes.json();
+      if (sumData.details) {
+        setExtractedDetailsByTicket((prev) => ({
+          ...prev,
+          [ticketId]: sumData.details,
+        }));
+      }
+    } finally {
+      setSimulatingClient(false);
+      setExtractingDetails(false);
+    }
   }
 
   async function handleSendToCustomer() {
@@ -380,8 +512,13 @@ export default function HomePage() {
                       </span>
                     </div>
 
-                    <div className="text-xs font-medium text-[#3e3e3c] truncate mt-0.5">
-                      {sc.title}
+                    <div className="text-xs font-medium text-[#3e3e3c] truncate mt-0.5 flex items-center gap-2">
+                      <span className="truncate">{sc.title}</span>
+                      {extractedDetailsByTicket[sc.id] && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#eef4ff] text-[#0176d3] border border-[#c9dfff] shrink-0">
+                          Details Ready
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-[#706e6b] truncate mt-0.5">
                       {lastMsg ? `${lastMsg.name}: ${lastMsg.text}` : sc.customerRole}
@@ -452,25 +589,39 @@ export default function HomePage() {
               </div>
             </div>
 
-            <button
-              onClick={() => setContextExpanded((v) => !v)}
-              className="px-2.5 py-1 rounded border border-[#dddbda] bg-white hover:bg-[#f3f3f3] active:scale-[0.97] text-[11px] font-medium text-[#444444] transition-all"
-            >
-              {contextExpanded ? "Case Details ▲" : "Case Details ▼"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleAutoExtractDetails}
+                disabled={extractingDetails || simulatingClient}
+                className="px-2.5 py-1 rounded border border-[#0176d3] bg-[#eef4ff] hover:bg-[#dce9ff] active:scale-[0.97] text-[11px] font-semibold text-[#0176d3] disabled:opacity-50 transition-all"
+              >
+                {extractingDetails ? "Extracting Details..." : "Auto-Extract Details"}
+              </button>
+              <button
+                onClick={() => setContextExpanded((v) => !v)}
+                className="px-2.5 py-1 rounded border border-[#dddbda] bg-white hover:bg-[#f3f3f3] active:scale-[0.97] text-[11px] font-medium text-[#444444] transition-all"
+              >
+                {contextExpanded ? "Context Details ▲" : "Context Details ▼"}
+              </button>
+            </div>
           </div>
 
           {contextExpanded && (
-            <div className="pt-2 border-t border-[#ecebea] space-y-1.5 text-[11px] animate-panel-in">
+            <div className="pt-2 border-t border-[#ecebea] space-y-2 text-[11px] animate-panel-in">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[#706e6b] font-medium">Environment:</span>
-                {activeScenario.environmentConstraints.map((c) => (
-                  <span
-                    key={c}
-                    className="px-2 py-0.5 rounded bg-[#f3f3f3] border border-[#dddbda] text-[#3e3e3c] font-mono text-[10px]"
+                <span className="text-[#706e6b] font-medium">Tools &amp; Logs:</span>
+                {activeScenario.toolLinks.map((tool) => (
+                  <a
+                    key={tool.slug}
+                    href={`/tools/${tool.slug}?ticket=${encodeURIComponent(
+                      activeScenario.ticketId
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2.5 py-0.5 rounded bg-[#eef4ff] hover:bg-[#dce9ff] border border-[#c9dfff] text-[#0176d3] font-semibold text-[10px] transition-colors"
                   >
-                    {c}
-                  </span>
+                    {tool.label}
+                  </a>
                 ))}
               </div>
               <div className="text-[#5c4813] text-[11px] bg-[#fef7e0] border border-[#f5d576] rounded px-2.5 py-1.5">
@@ -506,6 +657,11 @@ export default function HomePage() {
                   key={msg.id}
                   className="flex flex-col items-end animate-message-in"
                 >
+                  {msg.aiTag && (
+                    <span className="mb-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3]">
+                      {msg.aiTag}
+                    </span>
+                  )}
                   <div className="max-w-[74%] rounded-xl rounded-br-none px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap bg-[#0176d3] text-white shadow-sm">
                     {msg.text}
                   </div>
@@ -679,6 +835,72 @@ export default function HomePage() {
 
         {/* Scrollable Content */}
         <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 bg-[#fafaf9]">
+          {/* Extracted Case Details Card (Right Panel, High Readability) */}
+          {extractedDetailsByTicket[activeScenario.id] && (
+            <div className="rounded border border-[#c9dfff] bg-white p-3.5 space-y-2.5 shadow-xs animate-panel-in">
+              <div className="flex items-center justify-between border-b border-[#ecebea] pb-2">
+                <span className="text-xs font-bold text-[#014486]">
+                  Extracted Case Details
+                </span>
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#eef4ff] text-[#0176d3] border border-[#c9dfff]">
+                  AI • Auto-Intake
+                </span>
+              </div>
+              <div className="space-y-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pb-1.5 border-b border-[#ecebea]">
+                  <div className="flex flex-col">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
+                      Customer Email
+                    </span>
+                    <span className="text-[#0176d3] font-medium mt-0.5 break-all">
+                      {extractedDetailsByTicket[activeScenario.id].customerEmail}
+                    </span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
+                      Domain / Tenant
+                    </span>
+                    <span className="text-[#181818] font-mono text-[11px] mt-0.5 break-all">
+                      {extractedDetailsByTicket[activeScenario.id].domain}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
+                    Environment
+                  </span>
+                  <span className="text-[#181818] leading-snug mt-0.5">
+                    {extractedDetailsByTicket[activeScenario.id].environment}
+                  </span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
+                    Symptom
+                  </span>
+                  <span className="text-[#181818] leading-snug mt-0.5">
+                    {extractedDetailsByTicket[activeScenario.id].symptom}
+                  </span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
+                    Impact
+                  </span>
+                  <span className="text-[#181818] leading-snug mt-0.5">
+                    {extractedDetailsByTicket[activeScenario.id].impact}
+                  </span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
+                    Recent Changes
+                  </span>
+                  <span className="text-[#181818] leading-snug mt-0.5">
+                    {extractedDetailsByTicket[activeScenario.id].recentChanges}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
           {aiBusy ? (
             <div className="space-y-3 animate-panel-in">
               <div className="rounded border border-[#dddbda] bg-white p-3.5 space-y-2.5">

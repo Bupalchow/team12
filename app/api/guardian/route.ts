@@ -3,7 +3,13 @@ import { analyzeWithTrapEngine, AnalyzeInput } from "@/lib/trapEngine";
 import { GatewayConfig, TrapFinding } from "@/lib/types";
 
 interface GuardianRequestBody {
-  action: "analyze" | "draft" | "test_connection" | "simulate_customer";
+  action:
+    | "analyze"
+    | "draft"
+    | "test_connection"
+    | "simulate_customer"
+    | "extract_details"
+    | "summarize_details";
   input?: AnalyzeInput & {
     customerName?: string;
     customerRole?: string;
@@ -86,6 +92,88 @@ export async function POST(req: NextRequest) {
 
     if (!body.input) {
       return NextResponse.json({ error: "Missing input payload" }, { status: 400 });
+    }
+
+    if (body.action === "extract_details") {
+      if (config.mode !== "hybrid_only" && config.apiKey) {
+        try {
+          const question = await callLiteLLM(
+            config,
+            [
+              {
+                role: "system",
+                content:
+                  "You are an automated IT Support Intake Agent. Read the conversation so far and ask the customer ONE short, polite message (1-2 sentences) to collect key missing troubleshooting details (customer email, domain/tenant name, exact error message/code, or recent changes).",
+              },
+              {
+                role: "user",
+                content: `Conversation:\n${body.input.ticketThread}\nKnown Constraints: ${body.input.environmentConstraints.join(", ")}`,
+              },
+            ],
+            0.3
+          );
+          return NextResponse.json({
+            question: question.trim(),
+            source: "litellm",
+          });
+        } catch (err) {
+          console.warn("LiteLLM extract_details fallback:", err);
+        }
+      }
+      return NextResponse.json({
+        question:
+          "Hi! While I loop in our specialist, could you share the exact error code/timestamp you're seeing, how many users are impacted, and whether any recent config changes were made?",
+        source: "hybrid-engine",
+      });
+    }
+
+    if (body.action === "summarize_details") {
+      if (config.mode !== "hybrid_only" && config.apiKey) {
+        try {
+          const raw = await callLiteLLM(
+            config,
+            [
+              {
+                role: "system",
+                content: `Extract structured troubleshooting details from the conversation. Return ONLY valid JSON:
+{
+  "customerEmail": "customer email if mentioned, else 'Not provided yet'",
+  "domain": "domain or tenant URL if mentioned, else 'Not provided yet'",
+  "environment": "OS / DB / version",
+  "symptom": "core error or failure",
+  "impact": "scope / users / SLA impact",
+  "recentChanges": "recent changes or steps tried"
+}`,
+              },
+              {
+                role: "user",
+                content: `Conversation:\n${body.input.ticketThread}\nConstraints: ${body.input.environmentConstraints.join(", ")}`,
+              },
+            ],
+            0.1
+          );
+          const match = raw.match(/\{[\s\S]*\}/);
+          if (match) {
+            return NextResponse.json({
+              details: JSON.parse(match[0]),
+              source: "litellm",
+            });
+          }
+        } catch (err) {
+          console.warn("LiteLLM summarize_details fallback:", err);
+        }
+      }
+      return NextResponse.json({
+        details: {
+          customerEmail: "Captured in chat",
+          domain: "Captured in chat",
+          environment: body.input.environmentConstraints.join(", ") || "Captured from chat",
+          symptom: "Active incident reported in conversation",
+          impact: body.input.priority,
+          recentChanges: "Captured via Auto-Intake",
+        },
+        source: "hybrid-engine",
+      });
     }
 
     if (body.action === "simulate_customer") {

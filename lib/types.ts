@@ -19,6 +19,7 @@ export interface ChatMessage {
   text: string;
   timestamp: string;
   shielded?: boolean;
+  aiTag?: string;
 }
 
 export interface TrapFinding {
@@ -35,6 +36,20 @@ export interface TrapFinding {
   remediated?: boolean;
 }
 
+export interface ExtractedDetails {
+  customerEmail: string;
+  domain: string;
+  environment: string;
+  symptom: string;
+  impact: string;
+  recentChanges: string;
+}
+
+export interface ToolLink {
+  label: string;
+  slug: string;
+}
+
 export interface Scenario {
   id: string;
   ticketId: string;
@@ -48,8 +63,10 @@ export interface Scenario {
   customerInitials: string;
   clientSentiment: ClientSentiment;
   environmentConstraints: string[];
+  toolLinks: ToolLink[];
   internalNotes: string;
   initialMessages: ChatMessage[];
+  preExtractedDetails?: ExtractedDetails;
   suggestedPrompt: string;
   ticketThread: string;
   agentPrompt: string;
