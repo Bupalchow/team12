@@ -9,6 +9,8 @@ import {
   CaseChannel,
   ChatMessage,
   ExtractedDetails,
+  PrecedentMatch,
+  PrecedentTriageResult,
   Scenario,
   TrapId,
 } from "@/lib/types";
@@ -24,6 +26,7 @@ import {
   UserCheckIcon,
 } from "@/components/Icons";
 import { EmailCaseView } from "@/components/EmailCaseView";
+import { PrecedentFinderWidget } from "@/components/PrecedentFinderWidget";
 
 const SEVERITY_BADGE: Record<string, string> = {
   critical: "bg-red-50 text-red-700 border-red-200",
@@ -124,6 +127,10 @@ export default function HomePage() {
   const [reviewWarning, setReviewWarning] = useState<string | null>(null);
   const [reviewingSend, setReviewingSend] = useState(false);
   const [checksEnabled, setChecksEnabled] = useState(true);
+  const [precedentsByTicket, setPrecedentsByTicket] = useState<
+    Record<string, PrecedentTriageResult>
+  >({});
+  const [loadingPrecedents, setLoadingPrecedents] = useState(false);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const currentMessages = messagesByTicket[activeScenario.id] || [];
@@ -160,6 +167,40 @@ export default function HomePage() {
     setSmeRequested(false);
     setReviewWarning(null);
     setContextExpanded(false);
+
+    if (sc && !precedentsByTicket[sc.id]) {
+      setLoadingPrecedents(true);
+      const msgs = messagesByTicket[sc.id] || sc.initialMessages;
+      const thread = msgs
+        .filter((m) => m.sender !== "system")
+        .map((m) => `[${m.timestamp}] ${m.name}: ${m.text}`)
+        .join("\n");
+
+      fetch("/api/precedents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "triage",
+          input: {
+            ticketId: sc.ticketId,
+            title: sc.emailSubject || sc.title,
+            category: sc.category,
+            ticketThread: thread,
+            environmentConstraints: sc.environmentConstraints,
+          },
+        }),
+      })
+        .then((r) => r.json())
+        .then((data: PrecedentTriageResult) => {
+          if (data?.matches) {
+            setPrecedentsByTicket((prev) => ({ ...prev, [sc.id]: data }));
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          setLoadingPrecedents(false);
+        });
+    }
   }
 
   function toggleTrapExpand(trapId: TrapId) {
@@ -989,8 +1030,9 @@ export default function HomePage() {
       </section>
       )}
 
-      {/* RIGHT WIDGET: Salesforce Service Replies (4 cols) */}
-      <aside className="lg:col-span-4 flex flex-col h-full min-h-0 rounded-lg border border-[#dddbda] border-t-[3px] border-t-[#0176d3] bg-white overflow-hidden shadow-sm">
+      {/* RIGHT COLUMN: Service Replies + Bottom-Right Expandable Precedent Finder (4 cols) */}
+      <aside className="lg:col-span-4 flex flex-col h-full min-h-0 gap-3">
+        <div className="flex-1 min-h-0 flex flex-col rounded-lg border border-[#dddbda] border-t-[3px] border-t-[#0176d3] bg-white overflow-hidden shadow-sm">
         {/* SLDS Card Header */}
         <div className="shrink-0 p-3.5 border-b border-[#e5e5e5] bg-white space-y-2.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1047,13 +1089,6 @@ export default function HomePage() {
             </div>
           )}
 
-          {activeScenario.customerPersona && (
-            <div className="text-[11px] text-[#706e6b] bg-[#fafaf9] border border-[#ecebea] rounded px-2.5 py-1.5 leading-snug">
-              <strong className="text-[#3e3e3c]">Persona:</strong>{" "}
-              {activeScenario.customerPersona}
-            </div>
-          )}
-
           <div className="flex gap-1.5">
             <input
               type="text"
@@ -1065,21 +1100,9 @@ export default function HomePage() {
             <button
               onClick={handleDraftReply}
               disabled={aiBusy}
-              className="px-2.5 py-1.5 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-xs font-semibold shrink-0 disabled:opacity-50 transition-all"
+              className="px-3 py-1.5 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-xs font-semibold shrink-0 disabled:opacity-50 transition-all"
             >
               {loadingDraft ? "Drafting..." : isEmailCase ? "Draft Email" : "Draft Reply"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setComposerText(activeScenario.initialDraft);
-                setInsertedReply(false);
-                setReviewWarning(null);
-              }}
-              title="Load sample risky draft into composer to test GuardianGate checks"
-              className="px-2 py-1.5 rounded border border-[#dddbda] bg-white hover:bg-[#f3f3f3] active:scale-[0.97] text-[11px] font-medium text-[#444444] shrink-0 transition-all"
-            >
-              Test Draft
             </button>
           </div>
         </div>
@@ -1282,6 +1305,22 @@ export default function HomePage() {
             </div>
           )}
         </div>
+        </div>
+
+        {/* BOTTOM-RIGHT EXPANDABLE WIDGET: Case Intelligence & Precedent Finder */}
+        <PrecedentFinderWidget
+          ticketId={activeScenario.ticketId}
+          data={precedentsByTicket[activeScenario.id] || null}
+          loading={loadingPrecedents && !precedentsByTicket[activeScenario.id]}
+          onUseInReply={(match: PrecedentMatch) => {
+            const stepsText = match.steps.join(" ");
+            setOptionalNote(`Use ${match.id}: ${stepsText}`);
+            setSuggestedReply(
+              `Hi ${activeScenario.customerName.split(" ")[0]},\n\nBased on ${match.id} (${match.title}), here are the recommended next steps:\n${match.steps.map((s) => `- ${s}`).join("\n")}`
+            );
+            setInsertedReply(false);
+          }}
+        />
       </aside>
     </div>
   );

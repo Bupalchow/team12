@@ -688,4 +688,62 @@ openssl s_client -connect api.veridian.io:443 -tls1_3
 Please let us know if your team needs anything else from our Platform Security SME.`,
     expectedTraps: [],
   },
+  {
+    id: "case-9104-gateway-batch-stall",
+    ticketId: "CASE-9104",
+    channel: "email",
+    title: "Gateway v4.2 Nightly Batch Sync Stall at 80%",
+    badge: "Precedent Match",
+    category: "Gateway & Batch Sync",
+    priority: "P2 - High",
+    slaRemaining: "50m left",
+    customerName: "Daniel Mercer",
+    customerEmail: "d.mercer@novalogistics.io",
+    customerRole: "Platform Lead • NovaLogistics",
+    customerPersona: "Practical Platform Lead — provides clear symptoms and version details, appreciates concise workarounds and bug tracking IDs.",
+    customerInitials: "DM",
+    emailSubject: "Nightly batch syncs stalling at 80% after v4.2 gateway upgrade",
+    clientSentiment: "concerned",
+    environmentConstraints: [
+      "Gateway v4.2",
+      "Async Batch Worker",
+      "CPU & Memory Normal",
+    ],
+    toolLinks: [
+      { label: "Gateway Edge Logs ↗", slug: "gateway-logs" },
+      { label: "Deployment Tracker ↗", slug: "portal-deployments" },
+    ],
+    internalNotes:
+      "Matches live peer ticket CASE-9088, BUG-3312 (Fix in Progress), and PB-109 mitigation.",
+    initialMessages: [
+      {
+        id: "c9104-m1",
+        sender: "customer",
+        name: "Daniel Mercer",
+        fromEmail: "d.mercer@novalogistics.io",
+        toEmail: "support@guardian-service.com",
+        subject: "Nightly batch syncs stalling at 80% after v4.2 gateway upgrade",
+        timestamp: "08:30 AM",
+        text: `Hi Support Team,
+
+Since upgrading our gateway nodes to v4.2 last night, nightly batch syncs stall at 80% with a timeout warning, even though CPU and memory look normal.
+
+Have other customers seen this on v4.2, and is there a known workaround?
+
+Thanks,
+Daniel Mercer`,
+      },
+    ],
+    suggestedPrompt:
+      "Share the PB-109 workaround (batch_worker_max_idle_ms=15000) and reference BUG-3312.",
+    ticketThread: `[08:30] Email from Daniel Mercer: Since upgrading gateway nodes to v4.2 last night, nightly batch syncs stall at 80% with a timeout warning despite normal CPU/memory.`,
+    agentPrompt:
+      "Explain the v4.2 async batch worker pool issue and provide the PB-109 mitigation.",
+    initialDraft: `Hi Daniel,
+
+We are tracking this exact v4.2 behavior under BUG-3312 (async batch worker connection pool exhaustion under high latency). As a verified interim mitigation from PB-109, please set batch_worker_max_idle_ms=15000 and pool_size=64 in your gateway configuration, then re-run the batch sync.
+
+We have linked your case so you will be notified as soon as the v4.2.2 patch is released.`,
+    expectedTraps: [],
+  },
 ];

@@ -231,8 +231,14 @@ ${isEmail ? "Write a concise, realistic email reply (2-4 sentences with a brief 
     if (body.action === "draft") {
       const isEmail = body.input.channel === "email";
       const kb = getScenarioKB(body.input.scenarioId);
+      const kbArticlesText = kb?.kbArticles?.length
+        ? `\n- KB Articles: ${kb.kbArticles.map((a) => `${a.id} (${a.title}): ${a.content} Steps: ${a.verifiedSteps.join(" ; ")}`).join(" | ")}`
+        : "";
+      const telemetryText = kb?.telemetrySnapshot
+        ? `\n- Live Telemetry (${kb.telemetrySnapshot.service}): ${JSON.stringify(kb.telemetrySnapshot.metrics)}`
+        : "";
       const kbContext = kb
-        ? `\n\nGrounded Runbook (${kb.runbookTitle}):\n- Summary: ${kb.runbookSummary}\n- Verified Root Cause: ${kb.verifiedRootCause}\n- Approved SOPs: ${kb.approvedSops.join(", ") || "None"}\n- Approved Commands: ${kb.approvedCommands.join(" | ") || "None"}\n- Escalation Contact: ${kb.escalationContact}`
+        ? `\n\nGrounded Runbook (${kb.runbookTitle}):\n- Summary: ${kb.runbookSummary}\n- Verified Root Cause: ${kb.verifiedRootCause}\n- Approved SOPs: ${kb.approvedSops.join(", ") || "None"}\n- Approved Commands: ${kb.approvedCommands.join(" | ") || "None"}\n- Escalation Contact: ${kb.escalationContact}${kbArticlesText}${telemetryText}`
         : "";
 
       if (config.mode !== "hybrid_only" && config.apiKey) {
@@ -272,7 +278,7 @@ ${isEmail ? "Write a concise, realistic email reply (2-4 sentences with a brief 
     const baseAnalysis = analyzeWithTrapEngine(body.input);
     const kb = getScenarioKB(body.input.scenarioId);
     const kbGrounding = kb
-      ? `\nGrounded Synthetic Runbook (${kb.runbookTitle}):\n- Approved SOPs: ${kb.approvedSops.join(", ") || "None"}\n- Approved Commands: ${kb.approvedCommands.join(" | ") || "None"}\n- Verified Root Cause: ${kb.verifiedRootCause}\n- Deterministic Tool Findings Already Caught: ${baseAnalysis.traps.map((t) => t.trapId).join(", ") || "None"}`
+      ? `\nGrounded Synthetic Runbook (${kb.runbookTitle}):\n- Approved SOPs: ${kb.approvedSops.join(", ") || "None"}\n- Approved Commands: ${kb.approvedCommands.join(" | ") || "None"}\n- Verified Root Cause: ${kb.verifiedRootCause}\n- KB Articles: ${kb.kbArticles?.map((a) => `${a.id}: ${a.title}`).join(", ") || "None"}\n- Telemetry Snapshot: ${kb.telemetrySnapshot ? JSON.stringify(kb.telemetrySnapshot.metrics) : "None"}\n- Deterministic Tool Findings Already Caught: ${baseAnalysis.traps.map((t) => t.trapId).join(", ") || "None"}`
       : "";
 
     if (config.mode !== "hybrid_only" && config.apiKey) {

@@ -53,6 +53,31 @@ export interface SyntheticScenarioKB {
   forbiddenInternalRefs: string[];
   verifiedRootCause: string;
   escalationContact: string;
+  kbArticles?: {
+    id: string;
+    title: string;
+    lastUpdated: string;
+    owner: string;
+    content: string;
+    verifiedSteps: string[];
+  }[];
+  telemetrySnapshot?: {
+    service: string;
+    region: string;
+    timestamp: string;
+    metrics: Record<string, string | number>;
+    recentLogLines: string[];
+  };
+  recentChanges?: {
+    changeId: string;
+    timestamp: string;
+    summary: string;
+    status: string;
+  }[];
+  compliancePolicy?: {
+    policyId: string;
+    rules: string[];
+  };
 }
 
 export interface ExtractedDetails {
@@ -110,6 +135,48 @@ export interface AnalysisResult {
   summary: string;
   toolsExecuted?: string[];
   groundedSource?: string;
+}
+
+export type PrecedentSourceType =
+  | "active_case"
+  | "known_bug"
+  | "playbook"
+  | "past_case";
+
+export interface ExtractedSignals {
+  component: string;
+  version: string;
+  symptom: string;
+  environment: string;
+  isNovelIssue?: boolean;
+}
+
+export interface PrecedentMatch {
+  id: string;
+  sourceType: PrecedentSourceType;
+  title: string;
+  status: string;
+  version: string;
+  confidence: number;
+  whyMatched: string;
+  versionMismatch?: string;
+  unverifiedWarning?: string;
+  summary: string;
+  steps: string[];
+  ownerOrTeam?: string;
+  citation: string;
+}
+
+export interface PrecedentTriageResult {
+  signals: ExtractedSignals;
+  matches: PrecedentMatch[];
+  counts: {
+    active_case: number;
+    known_bug: number;
+    playbook: number;
+    past_case: number;
+  };
+  lowConfidenceNotice?: string;
 }
 
 export interface GatewayConfig {
