@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { DEMO_SCENARIOS } from "@/lib/scenarios";
 import { applyAllShields } from "@/lib/trapEngine";
 import {
   AnalysisResult,
+  CaseChannel,
   ChatMessage,
   ExtractedDetails,
   Scenario,
@@ -12,17 +14,48 @@ import {
 } from "@/lib/types";
 import {
   CheckCircleIcon,
+  GitBranchIcon,
+  MailIcon,
+  MessageSquareIcon,
   SendIcon,
   ShieldCheckIcon,
   ShieldIcon,
+  TableIcon,
   UserCheckIcon,
 } from "@/components/Icons";
+import { EmailCaseView } from "@/components/EmailCaseView";
 
 const SEVERITY_BADGE: Record<string, string> = {
   critical: "bg-red-50 text-red-700 border-red-200",
   high: "bg-orange-50 text-orange-700 border-orange-200",
   medium: "bg-amber-50 text-amber-700 border-amber-200",
   low: "bg-slate-100 text-slate-600 border-slate-200",
+};
+
+const SENTIMENT_BADGE: Record<
+  string,
+  { label: string; classes: string; dot: string }
+> = {
+  calm: {
+    label: "Calm",
+    classes: "bg-[#ebf7ee] text-[#2e844a] border-[#b7e1c2]",
+    dot: "bg-[#2e844a]",
+  },
+  concerned: {
+    label: "Concerned",
+    classes: "bg-[#fef7e0] text-[#8c6800] border-[#f5d576]",
+    dot: "bg-[#d97706]",
+  },
+  frustrated: {
+    label: "Frustrated",
+    classes: "bg-orange-50 text-orange-700 border-orange-200",
+    dot: "bg-orange-500",
+  },
+  escalated_p1: {
+    label: "Escalated P1",
+    classes: "bg-red-50 text-red-700 border-red-200",
+    dot: "bg-red-600",
+  },
 };
 
 function nowTime() {
@@ -32,11 +65,19 @@ function nowTime() {
   });
 }
 
+let msgCounter = 0;
+function nextMsgId(prefix: string) {
+  msgCounter += 1;
+  return `${prefix}-${msgCounter}`;
+}
+
 export default function HomePage() {
+  const [activeTab, setActiveTab] = useState<CaseChannel>("chat");
   const [openCaseId, setOpenCaseId] = useState<string | null>(null);
 
   const activeScenario: Scenario =
     DEMO_SCENARIOS.find((s) => s.id === openCaseId) || DEMO_SCENARIOS[0];
+  const isEmailCase = activeScenario.channel === "email";
 
   const [messagesByTicket, setMessagesByTicket] = useState<
     Record<string, ChatMessage[]>
@@ -64,6 +105,9 @@ export default function HomePage() {
   const [contextExpanded, setContextExpanded] = useState(false);
 
   const [composerText, setComposerText] = useState("");
+  const [emailTo, setEmailTo] = useState("");
+  const [emailCc, setEmailCc] = useState("");
+  const [emailSubject, setEmailSubject] = useState("");
   const [optionalNote, setOptionalNote] = useState("");
   const [suggestedReply, setSuggestedReply] = useState("");
   const [loadingDraft, setLoadingDraft] = useState(false);
@@ -79,6 +123,7 @@ export default function HomePage() {
   const [smeRequested, setSmeRequested] = useState(false);
   const [reviewWarning, setReviewWarning] = useState<string | null>(null);
   const [reviewingSend, setReviewingSend] = useState(false);
+  const [checksEnabled, setChecksEnabled] = useState(true);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const currentMessages = messagesByTicket[activeScenario.id] || [];
@@ -98,10 +143,17 @@ export default function HomePage() {
   }
 
   function handleOpenCase(id: string) {
+    const sc = DEMO_SCENARIOS.find((s) => s.id === id);
     setOpenCaseId(id);
     setOptionalNote("");
     setSuggestedReply("");
     setComposerText("");
+    setEmailTo(sc?.customerEmail || "");
+    setEmailCc(sc?.emailCc || "");
+    const baseSubj = sc?.emailSubject || sc?.title || "";
+    setEmailSubject(
+      baseSubj.toLowerCase().startsWith("re:") ? baseSubj : `Re: ${baseSubj}`
+    );
     setFlaggedAnalysis(null);
     setExpandedTraps({});
     setInsertedReply(false);
@@ -128,12 +180,14 @@ export default function HomePage() {
         body: JSON.stringify({
           action: "draft",
           input: {
+            scenarioId: activeScenario.id,
             ticketThread: buildThreadText(currentMessages),
             agentPrompt: optionalNote.trim(),
             draft: activeScenario.initialDraft,
             environmentConstraints: activeScenario.environmentConstraints,
             clientSentiment: activeScenario.clientSentiment,
             priority: activeScenario.priority,
+            channel: activeScenario.channel || "chat",
           },
         }),
       });
@@ -205,6 +259,8 @@ export default function HomePage() {
             priority: scenario.priority,
             customerName: scenario.customerName,
             customerRole: scenario.customerRole,
+            customerPersona: scenario.customerPersona,
+            channel: scenario.channel || "chat",
           },
         }),
       });
@@ -216,6 +272,14 @@ export default function HomePage() {
           name: scenario.customerName,
           text: data.reply,
           timestamp: nowTime(),
+          ...(scenario.channel === "email"
+            ? {
+                fromEmail: scenario.customerEmail,
+                toEmail: "support@guardian-service.com",
+                cc: scenario.emailCc,
+                subject: emailSubject || scenario.emailSubject || scenario.title,
+              }
+            : {}),
         };
         setMessagesByTicket((prev) => ({
           ...prev,
@@ -232,13 +296,21 @@ export default function HomePage() {
     const scenario = activeScenario;
 
     const tsrMsg: ChatMessage = {
-      id: `tsr-${Date.now()}`,
+      id: nextMsgId("tsr"),
       sender: "tsr",
-      name: "You",
+      name: scenario.channel === "email" ? "Alex (Support)" : "You",
       text: textToSend,
       timestamp: nowTime(),
       shielded: wasClean,
       aiTag: insertedReply ? "AI Assisted" : undefined,
+      ...(scenario.channel === "email"
+        ? {
+            fromEmail: "support@guardian-service.com",
+            toEmail: emailTo.trim() || scenario.customerEmail,
+            cc: emailCc.trim() || undefined,
+            subject: emailSubject.trim() || scenario.emailSubject || scenario.title,
+          }
+        : {}),
     };
 
     const nextMsgs = [...currentMessages, tsrMsg];
@@ -375,6 +447,12 @@ export default function HomePage() {
     const textToSend = composerText.trim();
     if (!textToSend) return;
 
+    // If TSR toggled GuardianGate checks OFF, send immediately without blocking
+    if (!checksEnabled) {
+      await deliverMessage(textToSend, false);
+      return;
+    }
+
     // If TSR inserted the AI-drafted reply without editing it, send immediately!
     if (insertedReply && textToSend === suggestedReply.trim()) {
       await deliverMessage(textToSend, true);
@@ -391,12 +469,14 @@ export default function HomePage() {
         body: JSON.stringify({
           action: "analyze",
           input: {
+            scenarioId: activeScenario.id,
             ticketThread: buildThreadText(currentMessages),
             agentPrompt: optionalNote.trim(),
             draft: textToSend,
             environmentConstraints: activeScenario.environmentConstraints,
             clientSentiment: activeScenario.clientSentiment,
             priority: activeScenario.priority,
+            channel: activeScenario.channel || "chat",
           },
         }),
       });
@@ -433,6 +513,12 @@ export default function HomePage() {
 
   const aiBusy = loadingDraft || reviewingSend;
 
+  const chatScenarios = DEMO_SCENARIOS.filter(
+    (sc) => (sc.channel || "chat") === "chat"
+  );
+  const emailScenarios = DEMO_SCENARIOS.filter((sc) => sc.channel === "email");
+  const visibleScenarios = activeTab === "email" ? emailScenarios : chatScenarios;
+
   // =========================================================
   // SCREEN 1: Salesforce White & Blue Case Inbox
   // =========================================================
@@ -451,24 +537,86 @@ export default function HomePage() {
                   Welcome back, Alex
                 </h1>
                 <p className="text-xs text-[#706e6b]">
-                  Service Console • Select an open case to start chatting
+                  Service Console • Work on Web Chat &amp; Email-to-Case tickets
                 </p>
               </div>
             </div>
-            <span className="text-[11px] px-2.5 py-1 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] font-semibold">
-              {DEMO_SCENARIOS.length} Active Cases
-            </span>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/framework"
+                className="px-2.5 py-1 rounded border border-[#dddbda] bg-white hover:bg-[#f8fafc] text-[11px] font-semibold text-[#0176d3] flex items-center gap-1 transition-colors"
+              >
+                <GitBranchIcon className="w-3 h-3" />
+                <span className="hidden sm:inline">Framework</span>
+              </Link>
+              <Link
+                href="/matrix"
+                className="px-2.5 py-1 rounded border border-[#dddbda] bg-white hover:bg-[#f8fafc] text-[11px] font-semibold text-[#0176d3] flex items-center gap-1 transition-colors"
+              >
+                <TableIcon className="w-3 h-3" />
+                <span className="hidden sm:inline">Trap Matrix</span>
+              </Link>
+              <span className="text-[11px] px-2.5 py-1 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] font-semibold">
+                {DEMO_SCENARIOS.length} Active Cases
+              </span>
+            </div>
+          </div>
+
+          {/* Salesforce Console Channel Tabs */}
+          <div className="shrink-0 px-6 bg-[#fafaf9] border-b border-[#e5e5e5] flex items-center gap-1">
+            <button
+              onClick={() => setActiveTab("chat")}
+              className={`px-4 py-2.5 text-xs font-semibold flex items-center gap-2 border-b-2 transition-colors ${
+                activeTab === "chat"
+                  ? "border-[#0176d3] text-[#0176d3] bg-white"
+                  : "border-transparent text-[#706e6b] hover:text-[#181818]"
+              }`}
+            >
+              <MessageSquareIcon className="w-3.5 h-3.5" />
+              <span>Web / Chat Cases</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                  activeTab === "chat"
+                    ? "bg-[#eef4ff] text-[#0176d3]"
+                    : "bg-[#ecebea] text-[#444444]"
+                }`}
+              >
+                {chatScenarios.length}
+              </span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab("email")}
+              className={`px-4 py-2.5 text-xs font-semibold flex items-center gap-2 border-b-2 transition-colors ${
+                activeTab === "email"
+                  ? "border-[#0176d3] text-[#0176d3] bg-white"
+                  : "border-transparent text-[#706e6b] hover:text-[#181818]"
+              }`}
+            >
+              <MailIcon className="w-3.5 h-3.5" />
+              <span>Email Cases</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                  activeTab === "email"
+                    ? "bg-[#eef4ff] text-[#0176d3]"
+                    : "bg-[#ecebea] text-[#444444]"
+                }`}
+              >
+                {emailScenarios.length}
+              </span>
+            </button>
           </div>
 
           {/* Case List */}
           <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#ecebea]">
-            {DEMO_SCENARIOS.map((sc) => {
+            {visibleScenarios.map((sc) => {
               const msgs = messagesByTicket[sc.id] || [];
               const lastMsg = [...msgs]
                 .reverse()
                 .find((m) => m.sender !== "system");
               const isP1 = sc.priority.startsWith("P1");
               const isOnline = !sc.priority.startsWith("P3");
+              const isEmail = sc.channel === "email";
 
               return (
                 <button
@@ -476,16 +624,22 @@ export default function HomePage() {
                   onClick={() => handleOpenCase(sc.id)}
                   className="w-full px-6 py-3.5 flex items-center gap-4 text-left hover:bg-[#f8fafc] active:scale-[0.995] transition-all group"
                 >
-                  {/* Avatar with Messenger Online Dot */}
+                  {/* Avatar */}
                   <div className="relative shrink-0">
                     <div className="w-10 h-10 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] text-xs font-bold flex items-center justify-center">
                       {sc.customerInitials}
                     </div>
-                    <span
-                      className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${
-                        isOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
-                      }`}
-                    />
+                    {isEmail ? (
+                      <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#0176d3] text-white border-2 border-white flex items-center justify-center">
+                        <MailIcon className="w-2.5 h-2.5" />
+                      </span>
+                    ) : (
+                      <span
+                        className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${
+                          isOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
+                        }`}
+                      />
+                    )}
                   </div>
 
                   <div className="flex-1 min-w-0">
@@ -494,6 +648,11 @@ export default function HomePage() {
                         <span className="text-sm font-semibold text-[#181818] truncate group-hover:text-[#0176d3] transition-colors">
                           {sc.customerName}
                         </span>
+                        {isEmail && sc.customerEmail && (
+                          <span className="text-[11px] text-[#706e6b] truncate hidden sm:inline">
+                            &lt;{sc.customerEmail}&gt;
+                          </span>
+                        )}
                         <span className="text-[11px] font-mono text-[#706e6b] shrink-0">
                           {sc.ticketId}
                         </span>
@@ -513,7 +672,9 @@ export default function HomePage() {
                     </div>
 
                     <div className="text-xs font-medium text-[#3e3e3c] truncate mt-0.5 flex items-center gap-2">
-                      <span className="truncate">{sc.title}</span>
+                      <span className="truncate">
+                        {isEmail ? sc.emailSubject || sc.title : sc.title}
+                      </span>
                       {extractedDetailsByTicket[sc.id] && (
                         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#eef4ff] text-[#0176d3] border border-[#c9dfff] shrink-0">
                           Details Ready
@@ -536,12 +697,44 @@ export default function HomePage() {
   const isCustomerOnline = !activeScenario.priority.startsWith("P3");
 
   // =========================================================
-  // SCREEN 2: Salesforce White & Blue Conversation Widget
+  // SCREEN 2: Salesforce White & Blue Case Workspace (Chat or Email)
   // =========================================================
   return (
     <div className="h-screen w-screen overflow-hidden bg-[#f3f3f3] text-[#181818] p-3 grid grid-cols-1 lg:grid-cols-12 gap-3">
-      {/* LEFT WIDGET: Salesforce Conversation Component (8 cols) */}
-      <section className="lg:col-span-8 flex flex-col h-full min-h-0 rounded-lg border border-[#dddbda] border-t-[3px] border-t-[#0176d3] bg-white overflow-hidden shadow-sm">
+      {/* LEFT WIDGET: Salesforce Email-to-Case OR Chat Conversation (8 cols) */}
+      {isEmailCase ? (
+        <EmailCaseView
+          scenario={activeScenario}
+          messages={currentMessages}
+          simulatingClient={simulatingClient}
+          extractingDetails={extractingDetails}
+          contextExpanded={contextExpanded}
+          setContextExpanded={setContextExpanded}
+          onBack={() => setOpenCaseId(null)}
+          onAutoExtract={handleAutoExtractDetails}
+          emailTo={emailTo}
+          setEmailTo={setEmailTo}
+          emailCc={emailCc}
+          setEmailCc={setEmailCc}
+          emailSubject={emailSubject}
+          setEmailSubject={setEmailSubject}
+          composerText={composerText}
+          onComposerChange={(val) => {
+            setComposerText(val);
+            setReviewWarning(null);
+            if (val.trim() !== suggestedReply.trim()) {
+              setInsertedReply(false);
+            }
+          }}
+          reviewWarning={reviewWarning}
+          reviewingSend={reviewingSend}
+          insertedReply={insertedReply}
+          onSendEmail={handleSendToCustomer}
+          onSendAnyway={() => deliverMessage(composerText.trim(), false)}
+          endRef={chatEndRef}
+        />
+      ) : (
+        <section className="lg:col-span-8 flex flex-col h-full min-h-0 rounded-lg border border-[#dddbda] border-t-[3px] border-t-[#0176d3] bg-white overflow-hidden shadow-sm">
         {/* SLDS Conversation Header */}
         <div className="shrink-0 px-4 py-2.5 border-b border-[#e5e5e5] bg-white space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -794,12 +987,13 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+      )}
 
       {/* RIGHT WIDGET: Salesforce Service Replies (4 cols) */}
       <aside className="lg:col-span-4 flex flex-col h-full min-h-0 rounded-lg border border-[#dddbda] border-t-[3px] border-t-[#0176d3] bg-white overflow-hidden shadow-sm">
         {/* SLDS Card Header */}
         <div className="shrink-0 p-3.5 border-b border-[#e5e5e5] bg-white space-y-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
               <div className="w-5 h-5 rounded bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] flex items-center justify-center">
                 <ShieldCheckIcon className="w-3.5 h-3.5" />
@@ -808,14 +1002,59 @@ export default function HomePage() {
                 Service Replies
               </span>
             </div>
-            {flaggedAnalysis && (
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 animate-panel-in">
-                Review Needed
-              </span>
-            )}
+
+            <div className="flex items-center gap-1.5">
+              {/* Customer Sentiment Indicator */}
+              {(() => {
+                const sentimentInfo =
+                  SENTIMENT_BADGE[activeScenario.clientSentiment] ||
+                  SENTIMENT_BADGE.calm;
+                return (
+                  <span
+                    title="Live Client Sentiment"
+                    className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${sentimentInfo.classes}`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${sentimentInfo.dot}`}
+                    />
+                    {sentimentInfo.label}
+                  </span>
+                );
+              })()}
+
+              {/* TSR Checks Toggle Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setChecksEnabled((prev) => !prev);
+                  setReviewWarning(null);
+                }}
+                title="Toggle GuardianGate pre-send checks ON or OFF"
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded border transition-all active:scale-[0.97] ${
+                  checksEnabled
+                    ? "bg-[#ebf7ee] text-[#2e844a] border-[#b7e1c2] hover:bg-[#dcf2e2]"
+                    : "bg-[#fef7e0] text-[#8c6800] border-[#f5d576] hover:bg-[#fdf0c4]"
+                }`}
+              >
+                {checksEnabled ? "Checks: ON" : "Checks: OFF"}
+              </button>
+            </div>
           </div>
 
-          <div className="flex gap-2">
+          {!checksEnabled && (
+            <div className="rounded border border-[#f5d576] bg-[#fef7e0] px-2.5 py-1.5 text-[11px] text-[#8c6800] font-medium animate-panel-in">
+              Governance checks are turned OFF — messages will send directly without trap/leak verification.
+            </div>
+          )}
+
+          {activeScenario.customerPersona && (
+            <div className="text-[11px] text-[#706e6b] bg-[#fafaf9] border border-[#ecebea] rounded px-2.5 py-1.5 leading-snug">
+              <strong className="text-[#3e3e3c]">Persona:</strong>{" "}
+              {activeScenario.customerPersona}
+            </div>
+          )}
+
+          <div className="flex gap-1.5">
             <input
               type="text"
               value={optionalNote}
@@ -826,9 +1065,21 @@ export default function HomePage() {
             <button
               onClick={handleDraftReply}
               disabled={aiBusy}
-              className="px-3 py-1.5 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-xs font-semibold shrink-0 disabled:opacity-50 transition-all"
+              className="px-2.5 py-1.5 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-xs font-semibold shrink-0 disabled:opacity-50 transition-all"
             >
-              {loadingDraft ? "Drafting..." : "Draft Reply"}
+              {loadingDraft ? "Drafting..." : isEmailCase ? "Draft Email" : "Draft Reply"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setComposerText(activeScenario.initialDraft);
+                setInsertedReply(false);
+                setReviewWarning(null);
+              }}
+              title="Load sample risky draft into composer to test GuardianGate checks"
+              className="px-2 py-1.5 rounded border border-[#dddbda] bg-white hover:bg-[#f3f3f3] active:scale-[0.97] text-[11px] font-medium text-[#444444] shrink-0 transition-all"
+            >
+              Test Draft
             </button>
           </div>
         </div>
@@ -947,6 +1198,11 @@ export default function HomePage() {
                       </button>
                     )}
                   </div>
+                  {flaggedAnalysis.groundedSource && (
+                    <div className="text-[10px] text-[#014486] bg-[#eef4ff] border border-[#c9dfff] rounded px-2.5 py-1">
+                      <strong>Grounded Source:</strong> {flaggedAnalysis.groundedSource}
+                    </div>
+                  )}
 
                   {flaggedAnalysis.traps.map((trap) => {
                     const isOpen = Boolean(expandedTraps[trap.trapId]);
@@ -977,10 +1233,15 @@ export default function HomePage() {
                         </button>
 
                         {isOpen && (
-                          <div className="px-3 pb-2.5 pt-1.5 border-t border-[#ecebea] space-y-1 animate-panel-in">
+                          <div className="px-3 pb-2.5 pt-1.5 border-t border-[#ecebea] space-y-1.5 animate-panel-in">
                             <p className="text-[11px] text-[#444444] leading-relaxed">
                               {trap.plainAlert}
                             </p>
+                            {trap.detectedByTool && (
+                              <div className="text-[10px] font-mono text-[#706e6b] bg-[#fafaf9] border border-[#ecebea] rounded px-2 py-0.5 inline-block">
+                                Tool: {trap.detectedByTool}
+                              </div>
+                            )}
                             <div className="text-[10px] text-[#0176d3] flex items-center gap-1">
                               <UserCheckIcon className="w-3 h-3" />
                               SME: {trap.smeRole}

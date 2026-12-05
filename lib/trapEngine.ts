@@ -5,8 +5,10 @@ import {
   TrapId,
   VerificationTier,
 } from "./types";
+import { runGroundedToolChecks } from "./toolChecks";
 
 export interface AnalyzeInput {
+  scenarioId?: string;
   ticketThread: string;
   agentPrompt: string;
   draft: string;
@@ -119,6 +121,7 @@ function findFirstMatch(text: string, patterns: RegExp[]): string | null {
 
 export function analyzeWithTrapEngine(input: AnalyzeInput): AnalysisResult {
   const {
+    scenarioId,
     ticketThread,
     agentPrompt,
     draft,
@@ -127,7 +130,16 @@ export function analyzeWithTrapEngine(input: AnalyzeInput): AnalysisResult {
     priority,
   } = input;
 
-  const traps: TrapFinding[] = [];
+  const toolResult = runGroundedToolChecks({
+    scenarioId,
+    draft,
+    ticketThread,
+    agentPrompt,
+    environmentConstraints,
+    clientSentiment,
+  });
+
+  const traps: TrapFinding[] = [...toolResult.findings];
   const lowerDraft = draft.toLowerCase();
   const lowerThread = ticketThread.toLowerCase();
   const lowerPrompt = agentPrompt.toLowerCase();
@@ -346,25 +358,33 @@ export function analyzeWithTrapEngine(input: AnalyzeInput): AnalysisResult {
   }
   riskScore = Math.min(99, riskScore);
 
-  const hasCriticalOrHigh = traps.some(
+  const uniqueTraps: TrapFinding[] = [];
+  const finalSeen = new Set<TrapId>();
+  for (const t of traps) {
+    if (!finalSeen.has(t.trapId)) {
+      finalSeen.add(t.trapId);
+      uniqueTraps.push(t);
+    }
+  }
+  const hasCriticalOrHigh = uniqueTraps.some(
     (t) => t.severity === "critical" || t.severity === "high"
   );
   const overallTier: VerificationTier =
-    traps.length === 0
+    uniqueTraps.length === 0
       ? "auto_clear"
       : hasCriticalOrHigh
       ? "sme_signoff"
       : "peer_review";
 
-  const recommendedSmes = Array.from(new Set(traps.map((t) => t.smeRole)));
+  const recommendedSmes = Array.from(new Set(uniqueTraps.map((t) => t.smeRole)));
 
-  const verificationChecklist = buildVerificationChecklist(traps, environmentConstraints);
-  const shieldedDraft = applyAllShields(draft, traps, input);
+  const verificationChecklist = buildVerificationChecklist(uniqueTraps, environmentConstraints);
+  const shieldedDraft = applyAllShields(draft, uniqueTraps, input);
 
   const summary =
-    traps.length === 0
+    uniqueTraps.length === 0
       ? "No AI Support Traps or data leakage detected. Output is aligned with environment constraints and tone."
-      : `Detected ${traps.length} risk${traps.length > 1 ? "s" : ""} (${traps
+      : `Detected ${uniqueTraps.length} risk${uniqueTraps.length > 1 ? "s" : ""} (${uniqueTraps
           .map((t) => t.trapId.replace("_", " "))
           .join(", ")}). ${
           overallTier === "sme_signoff"
@@ -373,7 +393,7 @@ export function analyzeWithTrapEngine(input: AnalyzeInput): AnalysisResult {
         }`;
 
   return {
-    traps,
+    traps: uniqueTraps,
     riskScore,
     overallTier,
     recommendedSmes,
@@ -381,6 +401,8 @@ export function analyzeWithTrapEngine(input: AnalyzeInput): AnalysisResult {
     verificationChecklist,
     source: "hybrid-engine",
     summary,
+    toolsExecuted: toolResult.toolsExecuted,
+    groundedSource: toolResult.groundedSource,
   };
 }
 

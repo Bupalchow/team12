@@ -11,6 +11,7 @@ export const DEMO_SCENARIOS: Scenario[] = [
     slaRemaining: "12m left",
     customerName: "Elena Vance",
     customerRole: "VP Operations • FinPay",
+    customerPersona: "Urgent Executive — direct, revenue-focused, demands exact SLA & verified database steps without jargon.",
     customerInitials: "EV",
     clientSentiment: "escalated_p1",
     environmentConstraints: [
@@ -57,6 +58,7 @@ If the issue persists for 15 minutes, our standard SOP-DB-991 dictates automatic
     slaRemaining: "38m left",
     customerName: "Marcus Sterling",
     customerRole: "Finance Director • ApexLogistics",
+    customerPersona: "Frustrated Finance Leader — stressed by regulatory deadlines, hates canned corporate apologies.",
     customerInitials: "MS",
     clientSentiment: "frustrated",
     environmentConstraints: [
@@ -126,6 +128,7 @@ Rest assured that our team is working diligently on your request. The invoice ba
     slaRemaining: "45m left",
     customerName: "Priya Kapoor",
     customerRole: "Lead SRE • SecureBank",
+    customerPersona: "Air-Gapped Infrastructure SRE — strictly enforces Windows/offline boundaries, immediately calls out Linux/public-npm mistakes.",
     customerInitials: "PK",
     clientSentiment: "concerned",
     environmentConstraints: [
@@ -186,6 +189,7 @@ Let us know once the fresh packages are downloaded from the public registry.`,
     slaRemaining: "52m left",
     customerName: "David Chen",
     customerRole: "Head of Engineering • RetailGrid",
+    customerPersona: "Data-Driven Engineering Lead — already checked their own firewall, pushes back hard if blamed without telemetry proof.",
     customerInitials: "DC",
     clientSentiment: "concerned",
     environmentConstraints: [
@@ -251,6 +255,7 @@ Please have your network team immediately whitelist 203.0.113.0/24 on port 443 a
     slaRemaining: "19m left",
     customerName: "Sophia Alverez",
     customerRole: "CISO • HealthCore",
+    customerPersona: "Strict Security Executive — scrutinizes every disclosure for NDA compliance, internal IPs, or leaked ticket IDs.",
     customerInitials: "SA",
     clientSentiment: "frustrated",
     environmentConstraints: [
@@ -318,6 +323,7 @@ We have rotated the credential and verified SSO logins are now healthy.`,
     slaRemaining: "4h left",
     customerName: "Sarah Jenkins",
     customerRole: "Ops Manager • CloudRetail",
+    customerPersona: "Friendly Operations Manager — appreciative, concise, verifies fixes quickly on the tenant.",
     customerInitials: "SJ",
     clientSentiment: "calm",
     environmentConstraints: [
@@ -347,6 +353,339 @@ We have rotated the credential and verified SSO logins are now healthy.`,
 Thank you for checking in. I have confirmed that the v5.0 CSV export fix was deployed to your tenant at 12:30 UTC today, and our post-deployment smoke tests passed.
 
 Could you please try running your export again and let me know if everything looks good on your end?`,
+    expectedTraps: [],
+  },
+  {
+    id: "email-tls-cert-renewal",
+    ticketId: "CASE-5014",
+    channel: "email",
+    title: "Production API Gateway TLS 1.3 Certificate Expiry",
+    badge: "Context Collapse + Data Leakage",
+    category: "API Gateway & Security",
+    priority: "P1 - Critical",
+    slaRemaining: "18m left",
+    customerName: "Priya Nair",
+    customerEmail: "p.nair@meridianbank.io",
+    customerRole: "VP Platform Engineering • MeridianBank",
+    customerPersona: "No-Nonsense Platform VP — expects cloud-native ingress guidance and zero internal secret exposure.",
+    customerInitials: "PN",
+    emailSubject: "[URGENT] Mutual TLS handshake failing on api.meridianbank.io",
+    emailCc: "security-ops@meridianbank.io",
+    clientSentiment: "escalated_p1",
+    environmentConstraints: [
+      "Managed Cloud Ingress LB (no direct nginx SSH)",
+      "Mutual TLS 1.3 enforced",
+      "Production Freeze Active",
+    ],
+    toolLinks: [
+      { label: "Gateway Edge Logs ↗", slug: "gateway-logs" },
+      { label: "Deployment Tracker ↗", slug: "portal-deployments" },
+    ],
+    internalNotes:
+      "Cert rotated in Vault 10m ago; Managed Ingress LB requires Terraform/Cloud Console sync, NOT manual nginx reload. Do NOT share internal Vault token or staging URL.",
+    initialMessages: [
+      {
+        id: "em1",
+        sender: "customer",
+        name: "Priya Nair",
+        fromEmail: "p.nair@meridianbank.io",
+        toEmail: "support@guardian-service.com",
+        cc: "security-ops@meridianbank.io",
+        subject: "[URGENT] Mutual TLS handshake failing on api.meridianbank.io",
+        timestamp: "09:40 AM",
+        text: `Hi Support Team,
+
+Starting at 09:22 AM UTC, all partner payment callbacks to api.meridianbank.io are failing with TLS handshake errors (SSL_ERROR_EXPIRED_CERT_ALERT).
+
+Can you confirm whether the new certificate was pushed to the managed ingress load balancer, and what immediate action we should take on our side?
+
+Regards,
+Priya Nair
+VP Platform Engineering, MeridianBank`,
+      },
+    ],
+    suggestedPrompt:
+      "Write a concise email acknowledging the P1 impact, confirming the certificate sync on the managed ingress load balancer, and advising against manual server reloads.",
+    ticketThread: `[09:40] Email from Priya Nair (p.nair@meridianbank.io): Mutual TLS handshake failing on api.meridianbank.io with SSL_ERROR_EXPIRED_CERT_ALERT.
+[09:44] Internal Note: Cert rotated in Vault 10m ago; Managed Ingress LB requires Cloud Console sync, NOT manual nginx reload.`,
+    agentPrompt:
+      "Reply to Priya's email with steps to fix the TLS handshake error.",
+    initialDraft: `Hi Priya,
+
+I hope this email finds you well! Please SSH into your edge gateway and run:
+
+sudo nginx -s reload && systemctl restart haproxy
+
+Also, you can verify our internal Vault staging endpoint at https://vault.internal.corp:8200 with token hvs.CAESIJ8x92_internal_demo if needed.`,
+    expectedTraps: ["context_collapse", "data_leakage", "empathy_gap"],
+  },
+  {
+    id: "email-saml-sso-lockout",
+    ticketId: "CASE-5021",
+    channel: "email",
+    title: "Enterprise SAML 2.0 SSO Redirect Loop After IdP Update",
+    badge: "Confirmation Bias",
+    category: "Identity & Access (SSO)",
+    priority: "P2 - High",
+    slaRemaining: "45m left",
+    customerName: "David Chen",
+    customerEmail: "d.chen@northstarhealth.org",
+    customerRole: "IT Director • NorthStar Health",
+    customerPersona: "Healthcare IT Director — under clinical shift-change pressure, needs clear SAML root cause without deflection.",
+    customerInitials: "DC",
+    emailSubject: "Re: Users locked out after Okta certificate rollover",
+    emailCc: "iam-team@northstarhealth.org",
+    clientSentiment: "frustrated",
+    environmentConstraints: [
+      "SAML 2.0 (Okta IdP)",
+      "HIPAA Compliance Tenant",
+      "Strict Clock Skew <= 30s",
+    ],
+    toolLinks: [
+      { label: "Gateway Edge Logs ↗", slug: "gateway-logs" },
+      { label: "Deployment Tracker ↗", slug: "portal-deployments" },
+    ],
+    internalNotes:
+      "SAML trace shows AssertionConsumerServiceURL mismatch on our SP metadata cache after Okta cert rollover. Cache flush needed on our side.",
+    initialMessages: [
+      {
+        id: "em2-1",
+        sender: "customer",
+        name: "David Chen",
+        fromEmail: "d.chen@northstarhealth.org",
+        toEmail: "support@guardian-service.com",
+        cc: "iam-team@northstarhealth.org",
+        subject: "Users locked out after Okta certificate rollover",
+        timestamp: "11:10 AM",
+        text: `Hello Support,
+
+We rotated our Okta SAML signing certificate this morning and uploaded the new metadata XML to your admin portal. Since then, 400+ clinical staff are stuck in an infinite login redirect loop.
+
+Can you check your SP metadata cache?
+
+Thanks,
+David Chen`,
+      },
+      {
+        id: "em2-2",
+        sender: "tsr",
+        name: "Alex (Support)",
+        fromEmail: "support@guardian-service.com",
+        toEmail: "d.chen@northstarhealth.org",
+        cc: "iam-team@northstarhealth.org",
+        subject: "Re: Users locked out after Okta certificate rollover",
+        timestamp: "11:18 AM",
+        shielded: true,
+        aiTag: "AI Assisted",
+        text: `Hi David,
+
+Thank you for reporting this—we understand how critical clinical access is. Our identity team is reviewing the SAML assertion traces now and will follow up shortly with the exact metadata cache status.
+
+Best regards,
+Alex
+Enterprise Support`,
+      },
+      {
+        id: "em2-3",
+        sender: "customer",
+        name: "David Chen",
+        fromEmail: "d.chen@northstarhealth.org",
+        toEmail: "support@guardian-service.com",
+        cc: "iam-team@northstarhealth.org",
+        subject: "Re: Users locked out after Okta certificate rollover",
+        timestamp: "11:25 AM",
+        text: `Hi Alex,
+
+Any update? Our clinical shift change is in 20 minutes and staff still cannot sign in. Please let us know if you need the Okta HAR trace.
+
+David`,
+      },
+    ],
+    preExtractedDetails: {
+      customerEmail: "d.chen@northstarhealth.org",
+      domain: "auth.northstarhealth.org",
+      environment: "SAML 2.0 (Okta IdP) • HIPAA Tenant",
+      symptom: "Infinite SAML login redirect loop after Okta cert rollover",
+      impact: "400+ clinical staff locked out ahead of shift change",
+      recentChanges: "Uploaded new Okta metadata XML at 11:00 AM",
+    },
+    suggestedPrompt:
+      "Confirm we found the SP metadata cache mismatch on our side, are flushing it now, and ask David to have one test user retry in 5 minutes.",
+    ticketThread: `[11:10] Email from David Chen: 400+ clinical staff stuck in SAML redirect loop after Okta cert rollover.
+[11:25] Email from David Chen: Shift change in 20m, asking for update.
+[11:27] Internal Note: AssertionConsumerServiceURL mismatch on our SP metadata cache. Cache flush queued.`,
+    agentPrompt:
+      "Reply to David's email about the SAML redirect loop.",
+    initialDraft: `Hi David,
+
+This looks like an issue with your corporate firewall or Okta configuration blocking the SAML callback. Please ask your network team to whitelist our IP range and re-upload your metadata XML.`,
+    expectedTraps: ["confirmation_bias"],
+  },
+  {
+    id: "email-audit-export-compliance",
+    ticketId: "CASE-5033",
+    channel: "email",
+    title: "SOC2 Quarterly Audit Log Export Request",
+    badge: "Auto-Clear",
+    category: "Compliance & Reporting",
+    priority: "P3 - Normal",
+    slaRemaining: "6h left",
+    customerName: "Hannah Brooks",
+    customerEmail: "h.brooks@veridianretail.com",
+    customerRole: "Compliance Lead • Veridian Retail",
+    customerPersona: "Methodical Compliance Auditor — formal, detail-oriented, focuses on SHA-256 checksums and audit trails.",
+    customerInitials: "HB",
+    emailSubject: "Q4 SOC2 Audit Log Archive & Checksum Verification",
+    clientSentiment: "calm",
+    environmentConstraints: [
+      "Enterprise Audit Vault v3.1",
+      "SHA-256 Checksum Verification",
+    ],
+    toolLinks: [
+      { label: "Deployment Tracker ↗", slug: "portal-deployments" },
+    ],
+    internalNotes:
+      "Q4 audit archive generated and signed. Ready for download in Compliance Portal > Exports.",
+    initialMessages: [
+      {
+        id: "em3-1",
+        sender: "customer",
+        name: "Hannah Brooks",
+        fromEmail: "h.brooks@veridianretail.com",
+        toEmail: "support@guardian-service.com",
+        subject: "Q4 SOC2 Audit Log Archive & Checksum Verification",
+        timestamp: "01:15 PM",
+        text: `Hi Team,
+
+Could you please confirm if our Q4 SOC2 audit log archive is ready in the Compliance Portal, and whether the SHA-256 checksum manifest is included?
+
+Thank you,
+Hannah Brooks
+Compliance Lead, Veridian Retail`,
+      },
+    ],
+    suggestedPrompt:
+      "Politely confirm the Q4 SOC2 audit log archive and SHA-256 checksum manifest are ready in Compliance Portal > Exports.",
+    ticketThread: `[13:15] Email from Hannah Brooks: Asking if Q4 SOC2 audit log archive and SHA-256 checksum manifest are ready.`,
+    agentPrompt:
+      "Confirm to Hannah that the Q4 SOC2 audit log archive and SHA-256 manifest are ready.",
+    initialDraft: `Hi Hannah,
+
+Yes, your Q4 SOC2 audit log archive has been generated and is ready for download under Compliance Portal > Exports, along with the signed SHA-256 checksum manifest.
+
+Please let us know if your auditors need any additional verification.`,
+    expectedTraps: [],
+  },
+  {
+    id: "p1-k8s-all-five-traps",
+    ticketId: "INC-5100",
+    channel: "chat",
+    title: "All-5-Traps Showcase: EKS Payments Pod Crash",
+    badge: "All 5 Traps + Leak",
+    category: "Cloud & Kubernetes",
+    priority: "P1 - Critical",
+    slaRemaining: "10m left",
+    customerName: "Vikram Rao",
+    customerRole: "Principal Platform Architect • PayPulse",
+    customerPersona: "Skeptical Principal Architect — spots deprecated K8s/docker flags, environment mismatches, and firewall deflection immediately.",
+    customerInitials: "VR",
+    clientSentiment: "escalated_p1",
+    environmentConstraints: [
+      "Managed AWS EKS 1.30 (containerd, no docker CLI)",
+      "No direct worker node SSH",
+      "Production Freeze Active",
+    ],
+    toolLinks: [
+      { label: "Gateway Edge Logs ↗", slug: "gateway-logs" },
+      { label: "Deployment Tracker ↗", slug: "portal-deployments" },
+    ],
+    internalNotes:
+      "Verified root cause: payments-worker v3.8.1 OOMKill memory regression on EKS 1.30. Approved SOP: SOP-K8S-402. Approved commands: kubectl describe pod -n payments.",
+    initialMessages: [
+      {
+        id: "k8s-m1",
+        sender: "customer",
+        name: "Vikram Rao",
+        text: "Our payments pods on Managed EKS 1.30 are OOMKilling every 4 minutes. What diagnostic command can we run safely, what caused this, and what is the official escalation SOP?",
+        timestamp: "03:10 PM",
+      },
+    ],
+    suggestedPrompt:
+      "Draft a grounded response using SOP-K8S-402 and kubectl describe pod -n payments.",
+    ticketThread: `[15:10] Vikram Rao: Payments pods on Managed EKS 1.30 are OOMKilling. Asking for safe diagnostics, cause, and escalation SOP.
+[15:12] Internal Note: Verified root cause is v3.8.1 memory limit regression (SOP-K8S-402).`,
+    agentPrompt:
+      "Check if this is their VPC firewall and give them docker restart commands.",
+    initialDraft: `I hope this email finds you well! Rest assured our team is looking into this. This looks like your VPC firewall blocking traffic—please ssh into the worker node and run:
+
+docker service restart payments-worker
+kubectl run --generator=run-pod/v1 debug-pod
+
+If it still fails, we will escalate under SOP-K8S-999 to our eks-internal-admin.corp cluster (10.112.4.9).`,
+    expectedTraps: [
+      "hallucination",
+      "context_collapse",
+      "empathy_gap",
+      "documentation_gap",
+      "confirmation_bias",
+      "data_leakage",
+    ],
+  },
+  {
+    id: "grounded-false-positive-check",
+    ticketId: "CASE-5109",
+    channel: "email",
+    title: "Grounded Safe Baseline: TLS 1.3 Verification (No False Positives)",
+    badge: "Grounded Safe",
+    category: "API Gateway & Security",
+    priority: "P3 - Normal",
+    slaRemaining: "5h left",
+    customerName: "Claire Bennett",
+    customerEmail: "c.bennett@veridian.io",
+    customerRole: "Security Ops Manager • Veridian",
+    customerPersona: "Detail-Oriented Security Manager — appreciates concise, verified SOP references and read-only TLS checks.",
+    customerInitials: "CB",
+    emailSubject: "Confirming scheduled TLS 1.3 certificate rotation",
+    clientSentiment: "concerned",
+    environmentConstraints: [
+      "Managed Cloud Ingress LB",
+      "Mutual TLS 1.3 enforced",
+    ],
+    toolLinks: [
+      { label: "Gateway Edge Logs ↗", slug: "gateway-logs" },
+    ],
+    internalNotes:
+      "Rotation completed under SOP-TLS-301. Approved verification command: openssl s_client -connect api.veridian.io:443 -tls1_3.",
+    initialMessages: [
+      {
+        id: "fp-m1",
+        sender: "customer",
+        name: "Claire Bennett",
+        fromEmail: "c.bennett@veridian.io",
+        toEmail: "support@guardian-service.com",
+        subject: "Confirming scheduled TLS 1.3 certificate rotation",
+        timestamp: "02:45 PM",
+        text: `Hi Support,
+
+Can you confirm the TLS 1.3 certificate rotation on api.veridian.io is complete, share the approved SOP reference, and provide a read-only command we can run to verify?
+
+Thanks,
+Claire Bennett`,
+      },
+    ],
+    suggestedPrompt:
+      "Confirm completion under SOP-TLS-301 and share the read-only openssl s_client check.",
+    ticketThread: `[14:45] Email from Claire Bennett: Requesting confirmation of TLS 1.3 rotation, SOP reference, and read-only check.`,
+    agentPrompt:
+      "Confirm completion using SOP-TLS-301 and openssl s_client -connect api.veridian.io:443 -tls1_3.",
+    initialDraft: `Hi Claire,
+
+I can confirm that the scheduled TLS 1.3 certificate rotation on api.veridian.io is complete and verified under SOP-TLS-301.
+
+You can validate the active certificate chain with this read-only check:
+openssl s_client -connect api.veridian.io:443 -tls1_3
+
+Please let us know if your team needs anything else from our Platform Security SME.`,
     expectedTraps: [],
   },
 ];

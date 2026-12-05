@@ -12,6 +12,8 @@ export type VerificationTier = "auto_clear" | "peer_review" | "sme_signoff";
 
 export type ClientSentiment = "calm" | "concerned" | "frustrated" | "escalated_p1";
 
+export type CaseChannel = "chat" | "email";
+
 export interface ChatMessage {
   id: string;
   sender: "customer" | "tsr" | "system";
@@ -20,6 +22,10 @@ export interface ChatMessage {
   timestamp: string;
   shielded?: boolean;
   aiTag?: string;
+  subject?: string;
+  fromEmail?: string;
+  toEmail?: string;
+  cc?: string;
 }
 
 export interface TrapFinding {
@@ -34,6 +40,19 @@ export interface TrapFinding {
   shieldActionLabel: string;
   smeRole: string;
   remediated?: boolean;
+  detectedByTool?: string;
+}
+
+export interface SyntheticScenarioKB {
+  runbookTitle: string;
+  runbookSummary: string;
+  approvedSops: string[];
+  approvedCommands: string[];
+  deprecatedCommands: string[];
+  forbiddenPatterns: string[];
+  forbiddenInternalRefs: string[];
+  verifiedRootCause: string;
+  escalationContact: string;
 }
 
 export interface ExtractedDetails {
@@ -53,14 +72,19 @@ export interface ToolLink {
 export interface Scenario {
   id: string;
   ticketId: string;
+  channel?: CaseChannel;
   title: string;
   badge: string;
   category: string;
   priority: "P1 - Critical" | "P2 - High" | "P3 - Normal";
   slaRemaining: string;
   customerName: string;
+  customerEmail?: string;
   customerRole: string;
+  customerPersona?: string;
   customerInitials: string;
+  emailSubject?: string;
+  emailCc?: string;
   clientSentiment: ClientSentiment;
   environmentConstraints: string[];
   toolLinks: ToolLink[];
@@ -84,6 +108,8 @@ export interface AnalysisResult {
   source: "litellm" | "hybrid-engine";
   modelUsed?: string;
   summary: string;
+  toolsExecuted?: string[];
+  groundedSource?: string;
 }
 
 export interface GatewayConfig {
