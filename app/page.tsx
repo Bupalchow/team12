@@ -77,9 +77,18 @@ function nextMsgId(prefix: string) {
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<CaseChannel>("chat");
   const [openCaseId, setOpenCaseId] = useState<string | null>(null);
+  const [customScenarios, setCustomScenarios] = useState<Scenario[]>([]);
+  const [showNewCaseForm, setShowNewCaseForm] = useState(false);
+  const [newCustomerName, setNewCustomerName] = useState("");
+  const [newCaseChannel, setNewCaseChannel] = useState<CaseChannel>("chat");
+  const [newCaseTitle, setNewCaseTitle] = useState("");
+  const [newCaseEnv, setNewCaseEnv] = useState("");
+  const [newCaseDescription, setNewCaseDescription] = useState("");
+
+  const allScenarios = [...DEMO_SCENARIOS, ...customScenarios];
 
   const activeScenario: Scenario =
-    DEMO_SCENARIOS.find((s) => s.id === openCaseId) || DEMO_SCENARIOS[0];
+    allScenarios.find((s) => s.id === openCaseId) || allScenarios[0];
   const isEmailCase = activeScenario.channel === "email";
 
   const [messagesByTicket, setMessagesByTicket] = useState<
@@ -149,8 +158,8 @@ export default function HomePage() {
     return lines.join("\n");
   }
 
-  function handleOpenCase(id: string) {
-    const sc = DEMO_SCENARIOS.find((s) => s.id === id);
+  function handleOpenCase(id: string, overrideScenario?: Scenario) {
+    const sc = overrideScenario || allScenarios.find((s) => s.id === id);
     setOpenCaseId(id);
     setOptionalNote("");
     setSuggestedReply("");
@@ -201,6 +210,87 @@ export default function HomePage() {
           setLoadingPrecedents(false);
         });
     }
+  }
+
+  function handleCreateCustomCase(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newCaseTitle.trim() || !newCaseDescription.trim()) return;
+
+    const custName = newCustomerName.trim() || "Jordan Taylor";
+    const initials = custName
+      .split(/\s+/)
+      .map((w) => w[0]?.toUpperCase() || "")
+      .join("")
+      .slice(0, 2) || "JT";
+    const id = nextMsgId("custom-case");
+    const ticketNum = 6000 + customScenarios.length + 1;
+    const ticketId =
+      newCaseChannel === "email" ? `CASE-${ticketNum}` : `INC-${ticketNum}`;
+    const constraints = newCaseEnv
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const newScenario: Scenario = {
+      id,
+      ticketId,
+      channel: newCaseChannel,
+      title: newCaseTitle.trim(),
+      badge: "Custom Intake",
+      category: "Custom Triage",
+      priority: "P2 - High",
+      slaRemaining: "45m left",
+      customerName: custName,
+      customerEmail:
+        newCaseChannel === "email"
+          ? `${custName.toLowerCase().replace(/\s+/g, ".")}@enterprise.com`
+          : undefined,
+      customerRole: "Enterprise Customer",
+      customerInitials: initials,
+      emailSubject:
+        newCaseChannel === "email" ? newCaseTitle.trim() : undefined,
+      clientSentiment: "concerned",
+      environmentConstraints:
+        constraints.length > 0 ? constraints : ["Cloud Production"],
+      toolLinks: [{ label: "Gateway Edge Logs ↗", slug: "gateway-logs" }],
+      internalNotes: "Live custom case intake for precedent discovery & triage.",
+      initialMessages: [
+        {
+          id: nextMsgId("cm"),
+          sender: "customer",
+          name: custName,
+          text: newCaseDescription.trim(),
+          timestamp: nowTime(),
+          ...(newCaseChannel === "email"
+            ? {
+                fromEmail: `${custName
+                  .toLowerCase()
+                  .replace(/\s+/g, ".")}@enterprise.com`,
+                toEmail: "support@guardian-service.com",
+                subject: newCaseTitle.trim(),
+              }
+            : {}),
+        },
+      ],
+      suggestedPrompt: "Draft a grounded reply based on retrieved precedents.",
+      ticketThread: `[${nowTime()}] ${custName}: ${newCaseDescription.trim()}`,
+      agentPrompt: newCaseTitle.trim(),
+      initialDraft: "",
+      expectedTraps: [],
+    };
+
+    setCustomScenarios((prev) => [...prev, newScenario]);
+    setMessagesByTicket((prev) => ({
+      ...prev,
+      [id]: newScenario.initialMessages,
+    }));
+    setActiveTab(newCaseChannel);
+    setShowNewCaseForm(false);
+    setNewCustomerName("");
+    setNewCaseTitle("");
+    setNewCaseEnv("");
+    setNewCaseDescription("");
+    handleOpenCase(id, newScenario);
   }
 
   function toggleTrapExpand(trapId: TrapId) {
@@ -554,10 +644,10 @@ export default function HomePage() {
 
   const aiBusy = loadingDraft || reviewingSend;
 
-  const chatScenarios = DEMO_SCENARIOS.filter(
+  const chatScenarios = allScenarios.filter(
     (sc) => (sc.channel || "chat") === "chat"
   );
-  const emailScenarios = DEMO_SCENARIOS.filter((sc) => sc.channel === "email");
+  const emailScenarios = allScenarios.filter((sc) => sc.channel === "email");
   const visibleScenarios = activeTab === "email" ? emailScenarios : chatScenarios;
 
   // =========================================================
@@ -598,7 +688,7 @@ export default function HomePage() {
                 <span className="hidden sm:inline">Trap Matrix</span>
               </Link>
               <span className="text-[11px] px-2.5 py-1 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] font-semibold">
-                {DEMO_SCENARIOS.length} Active Cases
+                {allScenarios.length} Active Cases
               </span>
             </div>
           </div>
@@ -646,7 +736,96 @@ export default function HomePage() {
                 {emailScenarios.length}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setShowNewCaseForm((v) => !v)}
+              className="ml-auto px-3 py-1 rounded bg-[#0176d3] hover:bg-[#014486] text-white text-[11px] font-semibold transition-colors"
+            >
+              {showNewCaseForm ? "Cancel" : "+ New Case"}
+            </button>
           </div>
+
+          {showNewCaseForm && (
+            <form
+              onSubmit={handleCreateCustomCase}
+              className="shrink-0 p-4 bg-[#f8fafc] border-b border-[#dddbda] space-y-2.5 animate-panel-in"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#181818]">
+                  New Case Intake (Live Precedent Discovery)
+                </span>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setNewCaseChannel("chat")}
+                    className={`px-2 py-0.5 rounded border font-semibold ${
+                      newCaseChannel === "chat"
+                        ? "bg-[#eef4ff] border-[#0176d3] text-[#0176d3]"
+                        : "bg-white border-[#dddbda] text-[#444444]"
+                    }`}
+                  >
+                    Chat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewCaseChannel("email")}
+                    className={`px-2 py-0.5 rounded border font-semibold ${
+                      newCaseChannel === "email"
+                        ? "bg-[#eef4ff] border-[#0176d3] text-[#0176d3]"
+                        : "bg-white border-[#dddbda] text-[#444444]"
+                    }`}
+                  >
+                    Email
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={newCustomerName}
+                  onChange={(e) => setNewCustomerName(e.target.value)}
+                  placeholder="Customer name (e.g. Jordan Taylor)"
+                  className="rounded border border-[#dddbda] bg-white px-2.5 py-1.5 text-xs text-[#181818] focus:outline-none focus:border-[#0176d3]"
+                />
+                <input
+                  type="text"
+                  value={newCaseEnv}
+                  onChange={(e) => setNewCaseEnv(e.target.value)}
+                  placeholder="Environment / Version (e.g. Gateway v4.2, EKS 1.30)"
+                  className="rounded border border-[#dddbda] bg-white px-2.5 py-1.5 text-xs text-[#181818] focus:outline-none focus:border-[#0176d3]"
+                />
+              </div>
+
+              <input
+                type="text"
+                required
+                value={newCaseTitle}
+                onChange={(e) => setNewCaseTitle(e.target.value)}
+                placeholder="Case title / subject (required)..."
+                className="w-full rounded border border-[#dddbda] bg-white px-2.5 py-1.5 text-xs text-[#181818] focus:outline-none focus:border-[#0176d3]"
+              />
+
+              <textarea
+                rows={2}
+                required
+                value={newCaseDescription}
+                onChange={(e) => setNewCaseDescription(e.target.value)}
+                placeholder="Enter customer problem description to fetch similar cases, bugs & playbooks..."
+                className="w-full rounded border border-[#dddbda] bg-white px-2.5 py-1.5 text-xs text-[#181818] focus:outline-none focus:border-[#0176d3] resize-none"
+              />
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="px-3.5 py-1.5 rounded bg-[#0176d3] hover:bg-[#014486] text-white text-xs font-semibold transition-colors"
+                >
+                  Open Case &amp; Fetch Precedents
+                </button>
+              </div>
+            </form>
+          )}
 
           {/* Case List */}
           <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#ecebea]">
@@ -1318,6 +1497,11 @@ export default function HomePage() {
             setSuggestedReply(
               `Hi ${activeScenario.customerName.split(" ")[0]},\n\nBased on ${match.id} (${match.title}), here are the recommended next steps:\n${match.steps.map((s) => `- ${s}`).join("\n")}`
             );
+            setInsertedReply(false);
+          }}
+          onUseAgentText={(text: string) => {
+            setOptionalNote(text);
+            setSuggestedReply(text);
             setInsertedReply(false);
           }}
         />
