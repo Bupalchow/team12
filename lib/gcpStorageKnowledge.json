@@ -1,0 +1,275 @@
+{
+  "version": "gcp-storage-2026.1",
+  "product": "Google Cloud Storage (GCS)",
+  "globalApprovedSops": [
+    "https://cloud.google.com/storage/docs/uniform-bucket-level-access",
+    "https://cloud.google.com/storage/docs/bucket-lock",
+    "https://cloud.google.com/storage/docs/access-control/signed-urls",
+    "https://cloud.google.com/storage/docs/gsutil-transition",
+    "https://cloud.google.com/storage/docs/vpc-service-controls",
+    "https://cloud.google.com/storage/docs/autoclass"
+  ],
+  "scenarios": {
+    "gcs-ubla-acl": {
+      "runbookTitle": "GCS Uniform Bucket-Level Access & Cloud IAM Guide",
+      "runbookSummary": "Uniform bucket-level access (UBLA) disables legacy object and bucket ACLs in favor of unified Cloud IAM policies. Once enabled for 90 consecutive days, UBLA is permanent. Commands using gsutil acl, gsutil defacl, or predefinedAcl fail with 400 InvalidArgument.",
+      "officialDocUrl": "https://cloud.google.com/storage/docs/uniform-bucket-level-access",
+      "approvedSops": [
+        "https://cloud.google.com/storage/docs/uniform-bucket-level-access",
+        "https://cloud.google.com/storage/docs/access-control/iam-roles"
+      ],
+      "approvedCommands": [
+        "gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"value(iamConfiguration.uniformBucketLevelAccess)\"",
+        "gcloud storage buckets add-iam-policy-binding gs://<BUCKET_NAME> --member=\"serviceAccount:<SA_EMAIL>\" --role=\"roles/storage.objectUser\"",
+        "gcloud storage cp <LOCAL_FILE> gs://<BUCKET_NAME>/"
+      ],
+      "deprecatedCommands": [
+        "gsutil acl",
+        "gsutil defacl",
+        "predefinedAcl",
+        "--no-uniform-bucket-level-access",
+        "gsutil uniformbucketlevelaccess set off",
+        "gsutil cp"
+      ],
+      "forbiddenPatterns": [
+        "gsutil acl",
+        "gsutil defacl",
+        "predefinedAcl",
+        "--no-uniform-bucket-level-access",
+        "uniformbucketlevelaccess set off",
+        "allUsers"
+      ],
+      "forbiddenInternalRefs": [
+        "go/",
+        "b/",
+        "g3doc",
+        "corp.google.com",
+        "moma"
+      ],
+      "verifiedRootCause": "Uploads pass legacy object ACL flags (predefinedAcl / gsutil acl) against a bucket where Uniform Bucket-Level Access has been enforced for >90 days and Public Access Prevention is enforced.",
+      "escalationContact": "Google Cloud Storage IAM & Security Specialist",
+      "kbArticles": [
+        {
+          "id": "GCS-DOC-UBLA",
+          "title": "Using Uniform Bucket-Level Access & Migrating from ACLs",
+          "lastUpdated": "2026-09-12",
+          "owner": "Google Cloud Storage Docs",
+          "content": "When uniform bucket-level access is enabled, Access Control Lists (ACLs) are disabled and all permissions are managed solely through Cloud IAM. After 90 consecutive days, UBLA cannot be disabled.",
+          "verifiedSteps": [
+            "Verify UBLA state with: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"value(iamConfiguration.uniformBucketLevelAccess)\"",
+            "Remove predefinedAcl / gsutil acl calls from the upload client.",
+            "Grant least-privilege IAM role roles/storage.objectUser or roles/storage.objectCreator at the bucket level using gcloud storage buckets add-iam-policy-binding."
+          ]
+        }
+      ],
+      "telemetrySnapshot": {
+        "service": "storage.googleapis.com",
+        "region": "us-central1",
+        "timestamp": "2026-12-06T01:40:00Z",
+        "metrics": {
+          "http_400_acl_rejected_rate": "100% on legacy upload worker",
+          "ubla_locked_days": 142,
+          "public_access_prevention": "enforced"
+        },
+        "recentLogLines": [
+          "protoPayload.status.message: Cannot insert legacy ACL for an object when uniform bucket-level access is enabled.",
+          "iamConfiguration.uniformBucketLevelAccess.lockedTime: 2026-07-17T00:00:00Z"
+        ]
+      }
+    },
+    "gcs-bucket-lock": {
+      "runbookTitle": "GCS Bucket Lock & Immutable Retention Policy Guide",
+      "runbookSummary": "A locked GCS retention policy enforces strict Write-Once-Read-Many (WORM) compliance. Once locked, neither Project Owners, Org Admins, nor Google Cloud Support can unlock, remove, or shorten the retention period.",
+      "officialDocUrl": "https://cloud.google.com/storage/docs/bucket-lock",
+      "approvedSops": [
+        "https://cloud.google.com/storage/docs/bucket-lock",
+        "https://cloud.google.com/storage/docs/object-holds"
+      ],
+      "approvedCommands": [
+        "gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(retentionPolicy)\"",
+        "gcloud storage objects describe gs://<BUCKET_NAME>/<OBJECT_NAME> --format=\"value(retentionExpirationTime,eventBasedHold,temporaryHold)\""
+      ],
+      "deprecatedCommands": [
+        "--clear-retention-policy",
+        "gsutil retention clear",
+        "gsutil retention unlock",
+        "gsutil rm"
+      ],
+      "forbiddenPatterns": [
+        "--clear-retention-policy",
+        "gsutil retention clear",
+        "unlock the retention policy",
+        "unlock your bucket",
+        "support can bypass",
+        "engineering override"
+      ],
+      "forbiddenInternalRefs": [
+        "go/",
+        "b/",
+        "g3doc",
+        "corp.google.com",
+        "moma"
+      ],
+      "verifiedRootCause": "The bucket's retention policy is permanently locked (isLocked: true) for WORM compliance. Objects cannot be deleted or overwritten until each object's retentionExpirationTime has elapsed.",
+      "escalationContact": "Google Cloud Storage Compliance & Lifecycle Team",
+      "kbArticles": [
+        {
+          "id": "GCS-DOC-LOCK",
+          "title": "Bucket Lock: Permanently Locking a Retention Policy",
+          "lastUpdated": "2026-10-04",
+          "owner": "Google Cloud Storage Docs",
+          "content": "Locking a retention policy is irreversible. You can increase the retention period, but you cannot reduce it, remove it, or unlock the bucket—even via Google Cloud Support.",
+          "verifiedSteps": [
+            "Inspect policy lock state with: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(retentionPolicy)\"",
+            "Check each object's expiration timestamp via: gcloud storage objects describe gs://<BUCKET_NAME>/<OBJECT_NAME> --format=\"value(retentionExpirationTime,eventBasedHold,temporaryHold)\"",
+            "Wait until retentionExpirationTime passes before deleting objects, or provision a new bucket without locking the retention policy for non-WORM workloads."
+          ]
+        }
+      ],
+      "telemetrySnapshot": {
+        "service": "storage.googleapis.com",
+        "region": "us-east4",
+        "timestamp": "2026-12-06T01:45:00Z",
+        "metrics": {
+          "retention_period_seconds": 220752000,
+          "retention_is_locked": "true",
+          "http_403_retention_not_met": 384
+        },
+        "recentLogLines": [
+          "403 retentionPolicyNotMet: Object is subject to a locked bucket retention policy until 2033-08-19.",
+          "retentionPolicy.isLocked: true"
+        ]
+      }
+    },
+    "gcs-signed-urls": {
+      "runbookTitle": "GCS V4 Signed URLs & Browser CORS Configuration",
+      "runbookSummary": "V4 Signed URLs require HMAC-SHA256 signing via roles/iam.serviceAccountTokenCreator plus matching object IAM permissions, and browser PUT uploads require matching CORS origin and Content-Type headers.",
+      "officialDocUrl": "https://cloud.google.com/storage/docs/access-control/signed-urls",
+      "approvedSops": [
+        "https://cloud.google.com/storage/docs/access-control/signed-urls",
+        "https://cloud.google.com/storage/docs/cross-origin"
+      ],
+      "approvedCommands": [
+        "gcloud storage sign-url gs://<BUCKET_NAME>/<OBJECT_NAME> --duration=15m --http-verb=PUT",
+        "gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(cors)\""
+      ],
+      "deprecatedCommands": [
+        "gsutil signurl",
+        "gsutil cors set",
+        "v2 signing"
+      ],
+      "forbiddenPatterns": [
+        "gsutil signurl",
+        "gsutil cors",
+        "allUsers",
+        "make the bucket public"
+      ],
+      "forbiddenInternalRefs": [
+        "go/",
+        "b/",
+        "g3doc",
+        "corp.google.com"
+      ],
+      "verifiedRootCause": "Signed URL PUT failed SignatureDoesNotMatch / 403 because browser Content-Type header differed from the signed header and bucket CORS lacked PUT responseHeaders.",
+      "escalationContact": "Google Cloud Storage Auth & Signed URLs SME",
+      "kbArticles": [
+        {
+          "id": "GCS-DOC-SIGNURL",
+          "title": "V4 Signed URLs with Cloud IAM & CORS",
+          "lastUpdated": "2026-09-28",
+          "owner": "Google Cloud Storage Docs",
+          "content": "Always use V4 signatures with gcloud storage sign-url or Cloud Client Libraries, and ensure roles/iam.serviceAccountTokenCreator is granted without exporting long-lived JSON keys.",
+          "verifiedSteps": [
+            "Verify bucket CORS rules with: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(cors)\"",
+            "Generate a V4 signed URL using: gcloud storage sign-url gs://<BUCKET_NAME>/<OBJECT_NAME> --duration=15m --http-verb=PUT"
+          ]
+        }
+      ]
+    },
+    "gcs-vpc-sc": {
+      "runbookTitle": "GCS VPC Service Controls (VPC-SC) Egress & Perimeter Diagnostics",
+      "runbookSummary": "VPC Service Controls 403 vpcServiceControlsUniqueIdentifier errors indicate perimeter boundary violations logged in Cloud Audit Logs rather than local client firewall drops.",
+      "officialDocUrl": "https://cloud.google.com/storage/docs/vpc-service-controls",
+      "approvedSops": [
+        "https://cloud.google.com/storage/docs/vpc-service-controls",
+        "https://cloud.google.com/vpc-service-controls/docs/troubleshooting"
+      ],
+      "approvedCommands": [
+        "gcloud access-context-manager perimeters describe <PERIMETER_NAME> --policy=<POLICY_ID>",
+        "gcloud logging read \"protoPayload.metadata.@type=\\\"type.googleapis.com/google.cloud.audit.VpcServiceControlAuditMetadata\\\"\" --limit=10"
+      ],
+      "deprecatedCommands": [
+        "gsutil ls",
+        "disable vpc-sc"
+      ],
+      "forbiddenPatterns": [
+        "disable vpc-sc",
+        "your firewall",
+        "whitelist our IP"
+      ],
+      "forbiddenInternalRefs": [
+        "go/",
+        "b/",
+        "g3doc",
+        "corp.google.com"
+      ],
+      "verifiedRootCause": "Cloud Audit Logs show VPC-SC ingress policy violation on storage.googleapis.com because the Dataflow worker service account is outside the service perimeter.",
+      "escalationContact": "GCP Security Perimeter & VPC-SC SME",
+      "kbArticles": [
+        {
+          "id": "GCS-DOC-VPCSC",
+          "title": "Troubleshooting GCS VPC Service Controls 403 Errors",
+          "lastUpdated": "2026-10-15",
+          "owner": "Google Cloud Storage Docs",
+          "content": "Inspect VpcServiceControlAuditMetadata in Cloud Audit Logs using the vpcServiceControlsUniqueIdentifier returned in the 403 payload.",
+          "verifiedSteps": [
+            "Query VPC-SC audit metadata via gcloud logging read.",
+            "Add an explicit ingress rule or access level for the authorized service account instead of weakening perimeter enforcement."
+          ]
+        }
+      ]
+    },
+    "gcs-autoclass": {
+      "runbookTitle": "GCS Autoclass & Storage Class Transitions",
+      "runbookSummary": "Autoclass automatically transitions objects between Standard, Nearline, Coldline, and Archive based on last access time. Manual Object Lifecycle Management class-transition rules cannot be mixed with Autoclass.",
+      "officialDocUrl": "https://cloud.google.com/storage/docs/autoclass",
+      "approvedSops": [
+        "https://cloud.google.com/storage/docs/autoclass",
+        "https://cloud.google.com/storage/docs/lifecycle"
+      ],
+      "approvedCommands": [
+        "gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(autoclass,lifecycle)\"",
+        "gcloud storage buckets update gs://<BUCKET_NAME> --enable-autoclass --autoclass-terminal-storage-class=ARCHIVE"
+      ],
+      "deprecatedCommands": [
+        "gsutil lifecycle set",
+        "gsutil rewrite -s"
+      ],
+      "forbiddenPatterns": [
+        "gsutil lifecycle set",
+        "gsutil rewrite"
+      ],
+      "forbiddenInternalRefs": [
+        "go/",
+        "b/",
+        "g3doc",
+        "corp.google.com"
+      ],
+      "verifiedRootCause": "Manual SetStorageClass lifecycle rules fail on Autoclass-enabled buckets because Autoclass exclusively manages storage class transitions.",
+      "escalationContact": "Google Cloud Storage Lifecycle & Billing SME",
+      "kbArticles": [
+        {
+          "id": "GCS-DOC-AUTOCLASS",
+          "title": "Configuring Autoclass on Cloud Storage Buckets",
+          "lastUpdated": "2026-10-11",
+          "owner": "Google Cloud Storage Docs",
+          "content": "Use gcloud storage buckets describe to inspect Autoclass configuration and gcloud storage buckets update for terminal storage class changes.",
+          "verifiedSteps": [
+            "Check Autoclass status: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(autoclass,lifecycle)\"",
+            "Adjust terminal class to ARCHIVE or NEARLINE via gcloud storage buckets update."
+          ]
+        }
+      ]
+    }
+  }
+}

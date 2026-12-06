@@ -1,9 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { DEMO_SCENARIOS } from "@/lib/scenarios";
-import { applyAllShields } from "@/lib/trapEngine";
+import { applyAllShields, analyzeWithTrapEngine } from "@/lib/trapEngine";
+import {
+  CesAssessment,
+  evaluateCustomerMessageCes,
+  evaluateTsrMessageCes,
+  getInitialCesForSentiment,
+} from "@/lib/cesAnalyzer";
 import {
   AnalysisResult,
   CaseChannel,
@@ -12,54 +17,20 @@ import {
   PrecedentMatch,
   PrecedentTriageResult,
   Scenario,
+  TrapFinding,
   TrapId,
 } from "@/lib/types";
 import {
   CheckCircleIcon,
-  GitBranchIcon,
   MailIcon,
   MessageSquareIcon,
   SendIcon,
   ShieldCheckIcon,
   ShieldIcon,
-  TableIcon,
-  UserCheckIcon,
 } from "@/components/Icons";
 import { EmailCaseView } from "@/components/EmailCaseView";
+import { GovernanceChecklistCard } from "@/components/GovernanceChecklistCard";
 import { PrecedentFinderWidget } from "@/components/PrecedentFinderWidget";
-
-const SEVERITY_BADGE: Record<string, string> = {
-  critical: "bg-red-50 text-red-700 border-red-200",
-  high: "bg-orange-50 text-orange-700 border-orange-200",
-  medium: "bg-amber-50 text-amber-700 border-amber-200",
-  low: "bg-slate-100 text-slate-600 border-slate-200",
-};
-
-const SENTIMENT_BADGE: Record<
-  string,
-  { label: string; classes: string; dot: string }
-> = {
-  calm: {
-    label: "Calm",
-    classes: "bg-[#ebf7ee] text-[#2e844a] border-[#b7e1c2]",
-    dot: "bg-[#2e844a]",
-  },
-  concerned: {
-    label: "Concerned",
-    classes: "bg-[#fef7e0] text-[#8c6800] border-[#f5d576]",
-    dot: "bg-[#d97706]",
-  },
-  frustrated: {
-    label: "Frustrated",
-    classes: "bg-orange-50 text-orange-700 border-orange-200",
-    dot: "bg-orange-500",
-  },
-  escalated_p1: {
-    label: "Escalated P1",
-    classes: "bg-red-50 text-red-700 border-red-200",
-    dot: "bg-red-600",
-  },
-};
 
 function nowTime() {
   return new Date().toLocaleTimeString([], {
@@ -77,6 +48,7 @@ function nextMsgId(prefix: string) {
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<CaseChannel>("chat");
   const [openCaseId, setOpenCaseId] = useState<string | null>(null);
+  const [liveScenarios, setLiveScenarios] = useState<Scenario[]>([]);
   const [customScenarios, setCustomScenarios] = useState<Scenario[]>([]);
   const [showNewCaseForm, setShowNewCaseForm] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState("");
@@ -85,7 +57,7 @@ export default function HomePage() {
   const [newCaseEnv, setNewCaseEnv] = useState("");
   const [newCaseDescription, setNewCaseDescription] = useState("");
 
-  const allScenarios = [...DEMO_SCENARIOS, ...customScenarios];
+  const allScenarios = [...liveScenarios, ...DEMO_SCENARIOS, ...customScenarios];
 
   const activeScenario: Scenario =
     allScenarios.find((s) => s.id === openCaseId) || allScenarios[0];
@@ -129,6 +101,25 @@ export default function HomePage() {
   const [flaggedAnalysis, setFlaggedAnalysis] = useState<AnalysisResult | null>(
     null
   );
+  const [lastAnalysisByTicket, setLastAnalysisByTicket] = useState<
+    Record<string, AnalysisResult>
+  >({});
+  const [cesByTicket, setCesByTicket] = useState<
+    Record<string, CesAssessment>
+  >(() => {
+    const initial: Record<string, CesAssessment> = {};
+    for (const sc of DEMO_SCENARIOS) {
+      initial[sc.id] = {
+        score: getInitialCesForSentiment(sc.clientSentiment),
+        delta: 0,
+        reason: "Initial customer experience score",
+      };
+    }
+    return initial;
+  });
+  const [cesAnalyzingByTicket, setCesAnalyzingByTicket] = useState<
+    Record<string, boolean>
+  >({});
   const [expandedTraps, setExpandedTraps] = useState<Record<string, boolean>>(
     {}
   );
@@ -142,11 +133,220 @@ export default function HomePage() {
   const [loadingPrecedents, setLoadingPrecedents] = useState(false);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const autoOpenedCaseRef = useRef<string | null>(null);
+  const lastLiveMsgIdRef = useRef<Record<string, string>>({});
+  const cesScoreRef = useRef<Record<string, number>>({});
+  const refreshCesRef = useRef<
+    | ((
+        sc: Scenario,
+        msgs: ChatMessage[],
+        latestSender: "customer" | "tsr",
+        latestMessage: string,
+        trapsDetected?: TrapFinding[],
+        wasVerified?: boolean
+      ) => Promise<void>)
+    | null
+  >(null);
   const currentMessages = messagesByTicket[activeScenario.id] || [];
+
+  async function refreshCesWithAI(
+    sc: Scenario,
+    msgs: ChatMessage[],
+    latestSender: "customer" | "tsr",
+    latestMessage: string,
+    trapsDetected: TrapFinding[] = [],
+    wasVerified = false
+  ) {
+    const prevScore =
+      cesScoreRef.current[sc.id] ??
+      getInitialCesForSentiment(sc.clientSentiment);
+    setCesAnalyzingByTicket((prev) => ({ ...prev, [sc.id]: true }));
+    try {
+      const thread = msgs
+        .filter((m) => m.sender !== "system")
+        .map((m) => `[${m.timestamp}] ${m.name}: ${m.text}`)
+        .join("\n");
+      const hasTsrResponded = msgs.some((m) => m.sender === "tsr");
+      const res = await fetch("/api/guardian", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "analyze_ces",
+          input: {
+            scenarioId: sc.id,
+            ticketThread: thread,
+            agentPrompt: "",
+            draft: latestSender === "tsr" ? latestMessage : "",
+            environmentConstraints: sc.environmentConstraints,
+            clientSentiment: sc.clientSentiment,
+            priority: sc.priority,
+            previousCes: prevScore,
+            latestSender,
+            latestMessage,
+            hasTsrResponded,
+            trapsDetected,
+            wasVerified,
+          },
+        }),
+      });
+      const data = (await res.json()) as CesAssessment;
+      if (typeof data.score === "number") {
+        const hasFollowUp =
+          hasTsrResponded ||
+          msgs.filter((m) => m.sender === "customer").length > 1;
+        cesScoreRef.current[sc.id] = data.score;
+        setCesByTicket((prev) => ({
+          ...prev,
+          [sc.id]: {
+            ...data,
+            delta: hasFollowUp ? data.delta : 0,
+            aiEvaluated: true,
+          },
+        }));
+      }
+    } catch {
+      // Keep deterministic CES score if AI call fails
+    } finally {
+      setCesAnalyzingByTicket((prev) => ({ ...prev, [sc.id]: false }));
+    }
+  }
+  refreshCesRef.current = refreshCesWithAI;
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [currentMessages.length, simulatingClient, openCaseId]);
+
+  // Subscribe to /api/live-cases SSE stream so new customer chats & messages sync without polling
+  useEffect(() => {
+    const source = new EventSource("/api/live-cases?stream=1");
+
+    const handleCases = (event: MessageEvent) => {
+      try {
+        const data = JSON.parse(event.data) as { cases?: Scenario[] };
+        if (!Array.isArray(data.cases)) return;
+
+        const cases = data.cases;
+        setLiveScenarios(cases);
+        const newCustomerMessages: Array<{
+          caseObj: Scenario;
+          text: string;
+        }> = [];
+        for (const c of cases) {
+          const incoming = c.initialMessages || [];
+          const lastMsg = incoming[incoming.length - 1];
+          const prevLastId = lastLiveMsgIdRef.current[c.id];
+          if (lastMsg && prevLastId !== lastMsg.id) {
+            lastLiveMsgIdRef.current[c.id] = lastMsg.id;
+            if (lastMsg.sender === "customer") {
+              newCustomerMessages.push({ caseObj: c, text: lastMsg.text });
+            }
+          }
+        }
+
+        setCesByTicket((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const c of cases) {
+            if (!next[c.id]) {
+              const base = getInitialCesForSentiment(c.clientSentiment);
+              cesScoreRef.current[c.id] = base;
+              next[c.id] = {
+                score: base,
+                delta: 0,
+                reason: "Initial customer experience score",
+              };
+              changed = true;
+            }
+          }
+          for (const item of newCustomerMessages) {
+            const cur =
+              cesScoreRef.current[item.caseObj.id] ??
+              next[item.caseObj.id]?.score ??
+              getInitialCesForSentiment(item.caseObj.clientSentiment);
+            const hasTsr = (item.caseObj.initialMessages || []).some(
+              (m) => m.sender === "tsr"
+            );
+            if (hasTsr) {
+              const assessed = evaluateCustomerMessageCes(cur, item.text);
+              cesScoreRef.current[item.caseObj.id] = assessed.score;
+              next[item.caseObj.id] = assessed;
+            } else {
+              const base = getInitialCesForSentiment(item.caseObj.clientSentiment);
+              cesScoreRef.current[item.caseObj.id] = base;
+              next[item.caseObj.id] = {
+                score: base,
+                delta: 0,
+                reason: "Baseline at intake — awaiting first support reply",
+              };
+            }
+            changed = true;
+          }
+          return changed ? next : prev;
+        });
+
+        for (const item of newCustomerMessages) {
+          refreshCesRef.current?.(
+            item.caseObj,
+            item.caseObj.initialMessages || [],
+            "customer",
+            item.text
+          );
+        }
+
+        setMessagesByTicket((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const c of cases) {
+            const existing = prev[c.id];
+            const incoming = c.initialMessages || [];
+            if (
+              !existing ||
+              existing.length !== incoming.length ||
+              existing[existing.length - 1]?.id !==
+                incoming[incoming.length - 1]?.id
+            ) {
+              next[c.id] = incoming;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+
+        const params = new URLSearchParams(window.location.search);
+        const requestedCase = params.get("case");
+        if (
+          requestedCase &&
+          autoOpenedCaseRef.current !== requestedCase
+        ) {
+          const matched = cases.find(
+            (c) => c.id === requestedCase || c.ticketId === requestedCase
+          );
+          if (matched) {
+            autoOpenedCaseRef.current = requestedCase;
+            setActiveTab(matched.channel || "chat");
+            setOpenCaseId(matched.id);
+            setEmailTo(matched.customerEmail || "");
+            setEmailCc(matched.emailCc || "");
+            const baseSubj = matched.emailSubject || matched.title || "";
+            setEmailSubject(
+              baseSubj.toLowerCase().startsWith("re:")
+                ? baseSubj
+                : `Re: ${baseSubj}`
+            );
+            loadPrecedentsForScenario(matched, matched.initialMessages);
+          }
+        }
+      } catch {
+        // Ignore malformed SSE payload
+      }
+    };
+
+    source.addEventListener("cases", handleCases);
+    return () => {
+      source.removeEventListener("cases", handleCases);
+      source.close();
+    };
+  }, []);
 
   function buildThreadText(msgs: ChatMessage[]): string {
     const lines = msgs
@@ -156,6 +356,39 @@ export default function HomePage() {
       lines.push(`[Internal Note]: ${activeScenario.internalNotes}`);
     }
     return lines.join("\n");
+  }
+
+  function loadPrecedentsForScenario(sc: Scenario, msgs: ChatMessage[]) {
+    setLoadingPrecedents(true);
+    const thread = msgs
+      .filter((m) => m.sender !== "system")
+      .map((m) => `[${m.timestamp}] ${m.name}: ${m.text}`)
+      .join("\n");
+
+    fetch("/api/precedents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "triage",
+        input: {
+          ticketId: sc.ticketId,
+          title: sc.emailSubject || sc.title,
+          category: sc.category,
+          ticketThread: thread,
+          environmentConstraints: sc.environmentConstraints,
+        },
+      }),
+    })
+      .then((r) => r.json())
+      .then((data: PrecedentTriageResult) => {
+        if (data?.matches) {
+          setPrecedentsByTicket((prev) => ({ ...prev, [sc.id]: data }));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        setLoadingPrecedents(false);
+      });
   }
 
   function handleOpenCase(id: string, overrideScenario?: Scenario) {
@@ -178,37 +411,20 @@ export default function HomePage() {
     setContextExpanded(false);
 
     if (sc && !precedentsByTicket[sc.id]) {
-      setLoadingPrecedents(true);
-      const msgs = messagesByTicket[sc.id] || sc.initialMessages;
-      const thread = msgs
-        .filter((m) => m.sender !== "system")
-        .map((m) => `[${m.timestamp}] ${m.name}: ${m.text}`)
-        .join("\n");
+      loadPrecedentsForScenario(
+        sc,
+        messagesByTicket[sc.id] || sc.initialMessages
+      );
+    }
 
-      fetch("/api/precedents", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "triage",
-          input: {
-            ticketId: sc.ticketId,
-            title: sc.emailSubject || sc.title,
-            category: sc.category,
-            ticketThread: thread,
-            environmentConstraints: sc.environmentConstraints,
-          },
-        }),
-      })
-        .then((r) => r.json())
-        .then((data: PrecedentTriageResult) => {
-          if (data?.matches) {
-            setPrecedentsByTicket((prev) => ({ ...prev, [sc.id]: data }));
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          setLoadingPrecedents(false);
-        });
+    if (sc && !cesByTicket[sc.id]?.aiEvaluated) {
+      const msgs = messagesByTicket[sc.id] || sc.initialMessages;
+      const lastCust = [...msgs]
+        .reverse()
+        .find((m) => m.sender === "customer");
+      if (lastCust) {
+        refreshCesWithAI(sc, msgs, "customer", lastCust.text);
+      }
     }
   }
 
@@ -323,7 +539,7 @@ export default function HomePage() {
         }),
       });
       const data = await res.json();
-      if (data.source === "litellm" && data.draft) {
+      if (data.source === "gemini" && data.draft) {
         setSuggestedReply(data.draft);
       } else {
         // Offline fallback: clean & concise version
@@ -412,10 +628,24 @@ export default function HomePage() {
               }
             : {}),
         };
+        const updatedWithCust = [...updatedMsgs, custMsg];
         setMessagesByTicket((prev) => ({
           ...prev,
-          [ticketId]: [...(prev[ticketId] || []), custMsg],
+          [ticketId]: updatedWithCust,
         }));
+        setCesByTicket((prev) => {
+          const cur =
+            cesScoreRef.current[ticketId] ??
+            prev[ticketId]?.score ??
+            getInitialCesForSentiment(scenario.clientSentiment);
+          const assessed = evaluateCustomerMessageCes(cur, data.reply);
+          cesScoreRef.current[ticketId] = assessed.score;
+          return {
+            ...prev,
+            [ticketId]: assessed,
+          };
+        });
+        refreshCesWithAI(scenario, updatedWithCust, "customer", data.reply);
       }
     } finally {
       setSimulatingClient(false);
@@ -455,6 +685,69 @@ export default function HomePage() {
     setInsertedReply(false);
     setSmeRequested(false);
     setReviewWarning(null);
+
+    // Update CES immediately based on whether the delivered reply had traps or was verified
+    const sentEval = wasClean
+      ? null
+      : analyzeWithTrapEngine({
+          scenarioId: ticketId,
+          ticketThread: buildThreadText(currentMessages),
+          agentPrompt: optionalNote.trim(),
+          draft: textToSend,
+          environmentConstraints: scenario.environmentConstraints,
+          clientSentiment: scenario.clientSentiment,
+          priority: scenario.priority,
+        });
+    if (sentEval) {
+      setLastAnalysisByTicket((prev) => ({ ...prev, [ticketId]: sentEval }));
+    }
+    setCesByTicket((prev) => {
+      const cur =
+        cesScoreRef.current[ticketId] ??
+        prev[ticketId]?.score ??
+        getInitialCesForSentiment(scenario.clientSentiment);
+      const nextCes = evaluateTsrMessageCes(
+        cur,
+        sentEval?.traps || [],
+        wasClean
+      );
+      cesScoreRef.current[ticketId] = nextCes.score;
+      return { ...prev, [ticketId]: nextCes };
+    });
+
+    refreshCesWithAI(
+      scenario,
+      nextMsgs,
+      "tsr",
+      textToSend,
+      sentEval?.traps || [],
+      wasClean
+    );
+
+    if (scenario.isLiveCustomer) {
+      await fetch("/api/live-cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "message",
+          caseId: ticketId,
+          sender: "tsr",
+          name: "Alex (Support)",
+          text: textToSend,
+          shielded: wasClean,
+          aiTag: tsrMsg.aiTag,
+          ...(scenario.channel === "email"
+            ? {
+                fromEmail: tsrMsg.fromEmail,
+                toEmail: tsrMsg.toEmail,
+                cc: tsrMsg.cc,
+                subject: tsrMsg.subject,
+              }
+            : {}),
+        }),
+      }).catch(() => {});
+      return;
+    }
 
     setTimeout(() => {
       triggerCustomerReply(ticketId, scenario, nextMsgs);
@@ -500,46 +793,62 @@ export default function HomePage() {
         [ticketId]: msgsAfterAsk,
       }));
 
-      // 2. Customer replies with details (with typing indicator)
-      setSimulatingClient(true);
-      const lines = msgsAfterAsk
-        .filter((m) => m.sender !== "system")
-        .map((m) => `[${m.timestamp}] ${m.name}: ${m.text}`);
-
-      const custRes = await fetch("/api/guardian", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "simulate_customer",
-          input: {
-            ticketThread: lines.join("\n"),
-            agentPrompt: "",
-            draft: "",
-            environmentConstraints: scenario.environmentConstraints,
-            clientSentiment: scenario.clientSentiment,
-            priority: scenario.priority,
-            customerName: scenario.customerName,
-            customerRole: scenario.customerRole,
-          },
-        }),
-      });
-      const custData = await custRes.json();
-      setSimulatingClient(false);
-
       let finalMsgs = msgsAfterAsk;
-      if (custData.reply) {
-        const custMsg: ChatMessage = {
-          id: `c-intake-${Date.now()}`,
-          sender: "customer",
-          name: scenario.customerName,
-          text: custData.reply,
-          timestamp: nowTime(),
-        };
-        finalMsgs = [...msgsAfterAsk, custMsg];
-        setMessagesByTicket((prev) => ({
-          ...prev,
-          [ticketId]: finalMsgs,
-        }));
+      if (scenario.isLiveCustomer) {
+        await fetch("/api/live-cases", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "message",
+            caseId: ticketId,
+            sender: "tsr",
+            name: "Intake Agent",
+            text: askData.question,
+            shielded: true,
+            aiTag: "AI • Auto-Intake",
+          }),
+        }).catch(() => {});
+      } else {
+        // 2. Customer replies with details (with typing indicator)
+        setSimulatingClient(true);
+        const lines = msgsAfterAsk
+          .filter((m) => m.sender !== "system")
+          .map((m) => `[${m.timestamp}] ${m.name}: ${m.text}`);
+
+        const custRes = await fetch("/api/guardian", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "simulate_customer",
+            input: {
+              ticketThread: lines.join("\n"),
+              agentPrompt: "",
+              draft: "",
+              environmentConstraints: scenario.environmentConstraints,
+              clientSentiment: scenario.clientSentiment,
+              priority: scenario.priority,
+              customerName: scenario.customerName,
+              customerRole: scenario.customerRole,
+            },
+          }),
+        });
+        const custData = await custRes.json();
+        setSimulatingClient(false);
+
+        if (custData.reply) {
+          const custMsg: ChatMessage = {
+            id: `c-intake-${Date.now()}`,
+            sender: "customer",
+            name: scenario.customerName,
+            text: custData.reply,
+            timestamp: nowTime(),
+          };
+          finalMsgs = [...msgsAfterAsk, custMsg];
+          setMessagesByTicket((prev) => ({
+            ...prev,
+            [ticketId]: finalMsgs,
+          }));
+        }
       }
 
       // 3. Summarize extracted details into Case Details
@@ -574,6 +883,72 @@ export default function HomePage() {
     }
   }
 
+  async function runGovernanceAnalyze(draftText: string): Promise<AnalysisResult> {
+    const ticketId = activeScenario.id;
+    const res = await fetch("/api/guardian", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "analyze",
+        input: {
+          scenarioId: ticketId,
+          ticketThread: buildThreadText(currentMessages),
+          agentPrompt: optionalNote.trim(),
+          draft: draftText,
+          environmentConstraints: activeScenario.environmentConstraints,
+          clientSentiment: activeScenario.clientSentiment,
+          priority: activeScenario.priority,
+          channel: activeScenario.channel || "chat",
+        },
+      }),
+    });
+    const result = (await res.json()) as AnalysisResult;
+    setLastAnalysisByTicket((prev) => ({ ...prev, [ticketId]: result }));
+    return result;
+  }
+
+  function applyFlaggedResult(textToCheck: string, result: AnalysisResult) {
+    if (result.traps.length > 0) {
+      setFlaggedAnalysis(result);
+      setExpandedTraps({});
+      setSuggestedReply(
+        result.source === "gemini" && result.shieldedDraft
+          ? result.shieldedDraft
+          : applyAllShields(textToCheck, result.traps, {
+              ticketThread: buildThreadText(currentMessages),
+              agentPrompt: optionalNote.trim(),
+              draft: textToCheck,
+              environmentConstraints: activeScenario.environmentConstraints,
+              clientSentiment: activeScenario.clientSentiment,
+              priority: activeScenario.priority,
+            })
+      );
+      setReviewWarning(
+        `Paused send: ${result.traps.length} issue(s) found (${result.traps
+          .map((t) => t.trapId.replace("_", " "))
+          .join(", ")}). Check the safer reply on the right.`
+      );
+      return true;
+    }
+    setFlaggedAnalysis(null);
+    setReviewWarning(null);
+    return false;
+  }
+
+  async function handleCheckDraft() {
+    const textToCheck = composerText.trim();
+    if (!textToCheck || reviewingSend) return;
+
+    setReviewingSend(true);
+    setReviewWarning(null);
+    try {
+      const result = await runGovernanceAnalyze(textToCheck);
+      applyFlaggedResult(textToCheck, result);
+    } finally {
+      setReviewingSend(false);
+    }
+  }
+
   async function handleSendToCustomer() {
     const textToSend = composerText.trim();
     if (!textToSend) return;
@@ -584,57 +959,12 @@ export default function HomePage() {
       return;
     }
 
-    // If TSR inserted the AI-drafted reply without editing it, send immediately!
-    if (insertedReply && textToSend === suggestedReply.trim()) {
-      await deliverMessage(textToSend, true);
-      return;
-    }
-
-    // Otherwise, review the TSR's manually typed/edited message before sending
     setReviewingSend(true);
     setReviewWarning(null);
     try {
-      const res = await fetch("/api/guardian", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "analyze",
-          input: {
-            scenarioId: activeScenario.id,
-            ticketThread: buildThreadText(currentMessages),
-            agentPrompt: optionalNote.trim(),
-            draft: textToSend,
-            environmentConstraints: activeScenario.environmentConstraints,
-            clientSentiment: activeScenario.clientSentiment,
-            priority: activeScenario.priority,
-            channel: activeScenario.channel || "chat",
-          },
-        }),
-      });
-      const result = (await res.json()) as AnalysisResult;
-
-      if (result.traps.length > 0) {
-        setFlaggedAnalysis(result);
-        setExpandedTraps({});
-        setSuggestedReply(
-          result.source === "litellm" && result.shieldedDraft
-            ? result.shieldedDraft
-            : applyAllShields(textToSend, result.traps, {
-                ticketThread: buildThreadText(currentMessages),
-                agentPrompt: optionalNote.trim(),
-                draft: textToSend,
-                environmentConstraints: activeScenario.environmentConstraints,
-                clientSentiment: activeScenario.clientSentiment,
-                priority: activeScenario.priority,
-              })
-        );
-        setReviewWarning(
-          `Paused send: ${result.traps.length} issue(s) found (${result.traps
-            .map((t) => t.trapId.replace("_", " "))
-            .join(", ")}). Check the safer reply on the right.`
-        );
-        return;
-      }
+      const result = await runGovernanceAnalyze(textToSend);
+      const wasBlocked = applyFlaggedResult(textToSend, result);
+      if (wasBlocked) return;
 
       await deliverMessage(textToSend, true);
     } finally {
@@ -673,20 +1003,6 @@ export default function HomePage() {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Link
-                href="/framework"
-                className="px-2.5 py-1 rounded border border-[#dddbda] bg-white hover:bg-[#f8fafc] text-[11px] font-semibold text-[#0176d3] flex items-center gap-1 transition-colors"
-              >
-                <GitBranchIcon className="w-3 h-3" />
-                <span className="hidden sm:inline">Framework</span>
-              </Link>
-              <Link
-                href="/matrix"
-                className="px-2.5 py-1 rounded border border-[#dddbda] bg-white hover:bg-[#f8fafc] text-[11px] font-semibold text-[#0176d3] flex items-center gap-1 transition-colors"
-              >
-                <TableIcon className="w-3 h-3" />
-                <span className="hidden sm:inline">Trap Matrix</span>
-              </Link>
               <span className="text-[11px] px-2.5 py-1 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] font-semibold">
                 {allScenarios.length} Active Cases
               </span>
@@ -1225,20 +1541,51 @@ export default function HomePage() {
             </div>
 
             <div className="flex items-center gap-1.5">
-              {/* Customer Sentiment Indicator */}
+              {/* CES (Customer Experience Score 1-100%) Analyzer */}
               {(() => {
-                const sentimentInfo =
-                  SENTIMENT_BADGE[activeScenario.clientSentiment] ||
-                  SENTIMENT_BADGE.calm;
+                const ces = cesByTicket[activeScenario.id] || {
+                  score: getInitialCesForSentiment(activeScenario.clientSentiment),
+                  delta: 0,
+                  reason: "Initial customer experience score",
+                };
+                const hasInteraction =
+                  currentMessages.some((m) => m.sender === "tsr") ||
+                  currentMessages.filter((m) => m.sender === "customer").length >
+                    1;
+                const cesBadgeStyle =
+                  ces.score >= 75
+                    ? {
+                        classes: "bg-[#ebf7ee] text-[#2e844a] border-[#b7e1c2]",
+                        dot: "bg-[#2e844a]",
+                      }
+                    : ces.score >= 50
+                    ? {
+                        classes: "bg-[#fef7e0] text-[#8c6800] border-[#f5d576]",
+                        dot: "bg-[#d97706]",
+                      }
+                    : {
+                        classes: "bg-red-50 text-red-700 border-red-200",
+                        dot: "bg-red-600",
+                      };
                 return (
                   <span
-                    title="Live Client Sentiment"
-                    className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${sentimentInfo.classes}`}
+                    title={ces.reason}
+                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border transition-all ${cesBadgeStyle.classes}`}
                   >
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${sentimentInfo.dot}`}
+                      className={`w-1.5 h-1.5 rounded-full ${cesBadgeStyle.dot}`}
                     />
-                    {sentimentInfo.label}
+                    <span>
+                      CES: {ces.score}%
+                      {cesAnalyzingByTicket[activeScenario.id] ? " • AI" : ""}
+                    </span>
+                    {hasInteraction &&
+                      ces.delta !== 0 &&
+                      !cesAnalyzingByTicket[activeScenario.id] && (
+                        <span className="font-mono text-[9px] opacity-90">
+                          ({ces.delta > 0 ? `+${ces.delta}` : ces.delta}%)
+                        </span>
+                      )}
                   </span>
                 );
               })()}
@@ -1261,6 +1608,29 @@ export default function HomePage() {
               </button>
             </div>
           </div>
+
+          {(() => {
+            const ces = cesByTicket[activeScenario.id];
+            const hasInteraction =
+              currentMessages.some((m) => m.sender === "tsr") ||
+              currentMessages.filter((m) => m.sender === "customer").length > 1;
+            if (!ces || ces.delta === 0 || !hasInteraction) return null;
+            const dropped = ces.delta < 0;
+            return (
+              <div
+                className={`rounded border px-2.5 py-1 text-[10px] font-medium flex items-center justify-between gap-2 animate-panel-in ${
+                  dropped
+                    ? "border-red-200 bg-red-50 text-red-800"
+                    : "border-[#b7e1c2] bg-[#ebf7ee] text-[#1e5c31]"
+                }`}
+              >
+                <span className="truncate">{ces.reason}</span>
+                <span className="font-mono font-bold shrink-0">
+                  {ces.delta > 0 ? `+${ces.delta}%` : `${ces.delta}%`}
+                </span>
+              </div>
+            );
+          })()}
 
           {!checksEnabled && (
             <div className="rounded border border-[#f5d576] bg-[#fef7e0] px-2.5 py-1.5 text-[11px] text-[#8c6800] font-medium animate-panel-in">
@@ -1288,6 +1658,19 @@ export default function HomePage() {
 
         {/* Scrollable Content */}
         <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 bg-[#fafaf9]">
+          {/* Always-Visible 5-Parameter Governance Checklist + Additional Checks */}
+          <GovernanceChecklistCard
+            analysis={lastAnalysisByTicket[activeScenario.id] || null}
+            checking={reviewingSend}
+            checksEnabled={checksEnabled}
+            hasDraftText={Boolean(composerText.trim())}
+            onRunCheck={handleCheckDraft}
+            expandedTraps={expandedTraps}
+            onToggleTrap={toggleTrapExpand}
+            smeRequested={smeRequested}
+            onRequestSme={() => setSmeRequested(true)}
+          />
+
           {/* Extracted Case Details Card (Right Panel, High Readability) */}
           {extractedDetailsByTicket[activeScenario.id] && (
             <div className="rounded border border-[#c9dfff] bg-white p-3.5 space-y-2.5 shadow-xs animate-panel-in">
@@ -1377,85 +1760,6 @@ export default function HomePage() {
             </div>
           ) : (
             <div className="space-y-3 animate-panel-in">
-              {/* Show Flagged Issues ONLY when TSR's manual message was caught */}
-              {flaggedAnalysis && flaggedAnalysis.traps.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#706e6b]">
-                      Issues in Your Message ({flaggedAnalysis.traps.length})
-                    </span>
-                    {flaggedAnalysis.recommendedSmes.length > 0 && (
-                      <button
-                        onClick={() => setSmeRequested(true)}
-                        disabled={smeRequested}
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded border active:scale-[0.97] transition-all ${
-                          smeRequested
-                            ? "bg-[#ebf7ee] text-[#2e844a] border-[#b7e1c2]"
-                            : "bg-white hover:bg-[#f3f3f3] text-[#0176d3] border-[#dddbda]"
-                        }`}
-                      >
-                        {smeRequested
-                          ? `✓ Routed to ${flaggedAnalysis.recommendedSmes[0]}`
-                          : `Route: ${flaggedAnalysis.recommendedSmes[0]}`}
-                      </button>
-                    )}
-                  </div>
-                  {flaggedAnalysis.groundedSource && (
-                    <div className="text-[10px] text-[#014486] bg-[#eef4ff] border border-[#c9dfff] rounded px-2.5 py-1">
-                      <strong>Grounded Source:</strong> {flaggedAnalysis.groundedSource}
-                    </div>
-                  )}
-
-                  {flaggedAnalysis.traps.map((trap) => {
-                    const isOpen = Boolean(expandedTraps[trap.trapId]);
-                    return (
-                      <div
-                        key={trap.trapId}
-                        className="rounded border border-[#dddbda] bg-white overflow-hidden"
-                      >
-                        <button
-                          onClick={() => toggleTrapExpand(trap.trapId)}
-                          className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[#f8fafc] transition-colors"
-                        >
-                          <span className="text-xs font-medium text-[#181818] truncate">
-                            {trap.title}
-                          </span>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span
-                              className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded border ${
-                                SEVERITY_BADGE[trap.severity]
-                              }`}
-                            >
-                              {trap.severity}
-                            </span>
-                            <span className="text-[10px] text-[#706e6b]">
-                              {isOpen ? "▲" : "▼"}
-                            </span>
-                          </div>
-                        </button>
-
-                        {isOpen && (
-                          <div className="px-3 pb-2.5 pt-1.5 border-t border-[#ecebea] space-y-1.5 animate-panel-in">
-                            <p className="text-[11px] text-[#444444] leading-relaxed">
-                              {trap.plainAlert}
-                            </p>
-                            {trap.detectedByTool && (
-                              <div className="text-[10px] font-mono text-[#706e6b] bg-[#fafaf9] border border-[#ecebea] rounded px-2 py-0.5 inline-block">
-                                Tool: {trap.detectedByTool}
-                              </div>
-                            )}
-                            <div className="text-[10px] text-[#0176d3] flex items-center gap-1">
-                              <UserCheckIcon className="w-3 h-3" />
-                              SME: {trap.smeRole}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
               {/* Short & Sweet Suggested Reply */}
               {suggestedReply && (
                 <div className="rounded border border-[#dddbda] bg-white p-3 space-y-2 shadow-xs">

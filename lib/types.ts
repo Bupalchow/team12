@@ -4,7 +4,8 @@ export type TrapId =
   | "empathy_gap"
   | "documentation_gap"
   | "confirmation_bias"
-  | "data_leakage";
+  | "data_leakage"
+  | "internal_google_ref";
 
 export type Severity = "low" | "medium" | "high" | "critical";
 
@@ -43,7 +44,7 @@ export interface TrapFinding {
   detectedByTool?: string;
 }
 
-export interface SyntheticScenarioKB {
+export interface StorageKnowledgeKB {
   runbookTitle: string;
   runbookSummary: string;
   approvedSops: string[];
@@ -53,6 +54,7 @@ export interface SyntheticScenarioKB {
   forbiddenInternalRefs: string[];
   verifiedRootCause: string;
   escalationContact: string;
+  officialDocUrl?: string;
   kbArticles?: {
     id: string;
     title: string;
@@ -121,6 +123,8 @@ export interface Scenario {
   agentPrompt: string;
   initialDraft: string;
   expectedTraps: TrapId[];
+  isLiveCustomer?: boolean;
+  createdAt?: string;
 }
 
 export interface AnalysisResult {
@@ -130,7 +134,7 @@ export interface AnalysisResult {
   recommendedSmes: string[];
   shieldedDraft: string;
   verificationChecklist: string[];
-  source: "litellm" | "hybrid-engine";
+  source: "gemini" | "hybrid-engine";
   modelUsed?: string;
   summary: string;
   toolsExecuted?: string[];

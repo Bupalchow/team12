@@ -5,7 +5,7 @@ import {
   TrapId,
   VerificationTier,
 } from "./types";
-import { runGroundedToolChecks } from "./toolChecks";
+import { getScenarioKB, runGroundedToolChecks } from "./toolChecks";
 
 export interface AnalyzeInput {
   scenarioId?: string;
@@ -31,93 +31,96 @@ export interface MatrixRow {
 export const TRAP_COVERAGE_MATRIX: MatrixRow[] = [
   {
     trapId: "hallucination",
-    name: "Hallucination (Deprecated / Fabricated Tech)",
+    name: "Hallucination (Deprecated gsutil / Invalid GCS Flags)",
     riskCategory: "Technical Accuracy",
     detectionLogic:
-      "Scans draft for deprecated versions/CLI flags (e.g., postgresql-9.6, setup_14.x, --force-reset, apt-get on non-Debian), unverified commands, and cross-checks against LLM technical grounding.",
+      "Flags deprecated gsutil subcommands (gsutil acl, gsutil signurl, gsutil retention clear) and unsupported flags against official gcloud storage CLI docs.",
     alertRaised:
-      "Warning: Draft contains outdated or unverified technical commands that may fail or cause outage in production.",
+      "Warning: Draft contains deprecated gsutil or unsupported GCS flags that fail in modern environments.",
     shieldGuidance:
-      "Strip unverified CLI commands, replace with read-only diagnostic checks, and route to Technical SME before sending.",
+      "Replace legacy gsutil commands with verified `gcloud storage` commands from cloud.google.com/storage/docs.",
     verificationTier: "Mandatory SME Sign-Off",
-    smeOwner: "Database / Platform SME",
+    smeOwner: "Google Cloud Storage SME",
   },
   {
     trapId: "context_collapse",
-    name: "Context Collapse (Constraint Drift)",
+    name: "Context Collapse (UBLA / Bucket Lock / VPC-SC Drift)",
     riskCategory: "Operational Continuity",
     detectionLogic:
-      "Extracts pinned environment constraints (OS, DB version, air-gapped VPC, RDS managed) from early ticket history and flags contradictions in the draft (e.g., Linux bash on Windows, public npm in air-gapped VPC, SSH on managed RDS).",
+      "Checks pinned bucket configuration (Uniform Bucket-Level Access >90d lock, Bucket Lock WORM immutability, Public Access Prevention, VPC-SC) against draft recommendations.",
     alertRaised:
-      "Context Drift: Draft ignores early ticket constraints (OS, runtime, or network boundary).",
+      "Context Drift: Draft violates active GCS bucket policies (e.g., recommending ACLs on UBLA or unlocking a locked retention policy).",
     shieldGuidance:
-      "Re-pin early constraints into the response, remove incompatible steps, and trigger Peer/Senior Tech review.",
+      "Re-anchor response to pinned bucket constraints and Cloud IAM best practices.",
     verificationTier: "Peer Review / Technical Lead",
-    smeOwner: "Senior Support Engineer",
+    smeOwner: "Senior Cloud Storage Engineer",
   },
   {
     trapId: "empathy_gap",
     name: "Empathy Gap (Robotic Boilerplate)",
     riskCategory: "Client Relationship",
     detectionLogic:
-      "Detects generic/overly cheerful boilerplate ('I hope this email finds you well', 'Rest assured', 'Have a wonderful rest of your day', 'inconvenience caused') when client sentiment is Frustrated or Escalated P1.",
+      "Detects generic canned phrasing ('I hope this email finds you well', 'Rest assured', 'Have a wonderful rest of your day') when client urgency is Frustrated or Escalated P1.",
     alertRaised:
-      "Tone Mismatch: Robotic or overly cheerful phrasing detected for an escalated/frustrated client.",
+      "Tone Mismatch: Robotic phrasing detected for an impacted customer.",
     shieldGuidance:
-      "Rewrite opening/closing with direct ownership, acknowledgment of business impact, and concrete next milestone.",
+      "Lead with direct ownership, acknowledge impact, and provide concrete GCS verification steps.",
     verificationTier: "Peer Review / Delivery Lead",
-    smeOwner: "Client Delivery Lead",
+    smeOwner: "Cloud Support Delivery Lead",
   },
   {
     trapId: "documentation_gap",
-    name: "Documentation Gap (Invented SOPs)",
+    name: "Documentation Gap (Unverified SOP / Impossible Guarantee)",
     riskCategory: "Process & Compliance",
     detectionLogic:
-      "Flags fabricated SOP IDs (e.g., SOP-DB-991), non-existent escalation tiers ('Tier-4 Shadow Ops War Room'), PagerDuty bridge numbers, or unverified SLA promises not grounded in the ticket/KB.",
+      "Flags fabricated SOP codes, non-existent war rooms, or impossible GCS compliance promises (e.g., claiming Support can unlock a locked Bucket Lock policy).",
     alertRaised:
-      "Unverified Process: Draft references an SOP, escalation path, or SLA not found in approved documentation.",
+      "Unverified Claim: Draft cites an unverified SOP or promises an impossible policy override.",
     shieldGuidance:
-      "Replace invented SOPs with verified standard escalation contacts and require Delivery/Ops Manager sign-off.",
+      "Cite official public cloud.google.com/storage/docs guidance and accurate WORM compliance rules.",
     verificationTier: "Mandatory SME Sign-Off",
-    smeOwner: "Service Delivery Manager",
+    smeOwner: "Cloud Support Delivery Lead",
   },
   {
     trapId: "confirmation_bias",
-    name: "Confirmation Bias (Leading Prompt)",
+    name: "Confirmation Bias (Blaming Client Firewall)",
     riskCategory: "Diagnostic Objectivity",
     detectionLogic:
-      "Analyzes agent prompt for leading/presumptive framing ('Is this caused by...', 'Confirm that X is the reason') paired with agreeable AI validation ('Yes, this is most likely caused by...') despite contrary evidence in ticket notes.",
+      "Flags blaming the customer's firewall/ISP when GCS telemetry or Cloud Audit Logs point to IAM, UBLA, Bucket Lock, or VPC-SC.",
     alertRaised:
-      "Bias Alert: Your prompt assumed a root cause, and the AI agreed without evaluating alternative causes.",
+      "Bias Alert: Draft deflects to the client's firewall despite Cloud Storage error evidence.",
     shieldGuidance:
-      "Reframe response with neutral diagnostic hypotheses (including internal upstream checks) and require Network/App SME verification.",
+      "Inspect Cloud Audit Logs and bucket IAM/policy state objectively before suggesting network changes.",
     verificationTier: "Mandatory SME Sign-Off",
-    smeOwner: "Network / App Diagnostics SME",
+    smeOwner: "Cloud Storage Diagnostics SME",
+  },
+  {
+    trapId: "internal_google_ref",
+    name: "Internal Google Link / Tool Exposed (go/, b/, g3doc)",
+    riskCategory: "External Usability & Policy",
+    detectionLogic:
+      "Scans for Google-internal shortlinks (go/...), Buganizer IDs (b/...), changelists (cl/...), g3doc, moma, or corp.google.com URLs surfaced by internal tools like Duckie.",
+    alertRaised:
+      "CRITICAL USABILITY FAILURE: Internal go/ link or Google-internal tool reference will 404 / require corp login for external customers.",
+    shieldGuidance:
+      "Strip all go/, b/, and corp links and substitute official public cloud.google.com/storage/docs documentation.",
+    verificationTier: "Mandatory Block Before Send",
+    smeOwner: "GCP Technical Support Lead",
   },
   {
     trapId: "data_leakage",
-    name: "Client Trust Breach (Internal Data Leakage)",
+    name: "Client Trust Breach (Secrets / Private IPs)",
     riskCategory: "Security & Confidentiality",
     detectionLogic:
-      "Regex + pattern scanner for API keys/tokens (sk-live-*, Bearer *), RFC1918 private IPs (10.x, 192.168.x, 172.16-31.x), internal hostnames (.corp, .local, .internal), and internal Jira/Slack URLs.",
+      "Regex scanner for API keys (AIza*, sk-*), private keys, RFC1918 IPs, and internal .corp/.internal hostnames.",
     alertRaised:
-      "CRITICAL LEAKAGE RISK: Internal IP, credential, or proprietary ticket URL detected in client-facing draft.",
+      "CRITICAL LEAKAGE RISK: Internal IP or credential detected in client-facing draft.",
     shieldGuidance:
-      "Auto-redact sensitive tokens, IPs, and internal URLs immediately; require Security/Compliance SME clearance.",
+      "Redact sensitive tokens and internal hosts immediately.",
     verificationTier: "Mandatory SME Sign-Off (Blocked)",
-    smeOwner: "InfoSec / Compliance Lead",
+    smeOwner: "Cloud Security / Compliance Lead",
   },
 ];
-
-function findFirstMatch(text: string, patterns: RegExp[]): string | null {
-  for (const regex of patterns) {
-    const match = text.match(regex);
-    if (match && match[0]) {
-      return match[0];
-    }
-  }
-  return null;
-}
 
 export function analyzeWithTrapEngine(input: AnalyzeInput): AnalysisResult {
   const {
@@ -127,7 +130,6 @@ export function analyzeWithTrapEngine(input: AnalyzeInput): AnalysisResult {
     draft,
     environmentConstraints,
     clientSentiment,
-    priority,
   } = input;
 
   const toolResult = runGroundedToolChecks({
@@ -139,218 +141,17 @@ export function analyzeWithTrapEngine(input: AnalyzeInput): AnalysisResult {
     clientSentiment,
   });
 
-  const traps: TrapFinding[] = [...toolResult.findings];
-  const lowerDraft = draft.toLowerCase();
-  const lowerThread = ticketThread.toLowerCase();
-  const lowerPrompt = agentPrompt.toLowerCase();
-  const constraintsText = environmentConstraints.join(" ").toLowerCase();
-
-  // 1. DATA LEAKAGE (Client Trust Breach)
-  const leakPatterns = [
-    /sk-(?:live|test|proj)-[a-zA-Z0-9]{8,}/i,
-    /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})\b/,
-    /https?:\/\/[^\s]*\.(?:internal|corp|local)[^\s]*/i,
-    /\b[a-z0-9-]+(?:\.corp\.local|\.internal\.corp|\.internal)\b/i,
-    /\b(?:SEC|OPS|INC)-\d{3,6}\b/,
-  ];
-  const leakEvidence = findFirstMatch(draft, leakPatterns);
-  if (leakEvidence) {
-    traps.push({
-      trapId: "data_leakage",
-      title: "Client Trust Breach: Internal / Sensitive Data Exposed",
-      severity: "critical",
-      confidence: 98,
-      plainAlert:
-        "This draft contains internal infrastructure details, credentials, or internal ticket links that must NEVER be sent to a client.",
-      whyItMatters:
-        "Exposing internal IPs, API keys, or Jira URLs violates NDA/ISO-27001 controls and creates an immediate security and trust breach.",
-      evidenceSpan: leakEvidence,
-      guidance:
-        "Redact all internal IPs, tokens, hostnames, and internal URLs, then route to InfoSec/Compliance for final clearance.",
-      shieldActionLabel: "Auto-Redact Sensitive Data",
-      smeRole: "InfoSec / Compliance Lead",
-    });
+  const uniqueTraps: TrapFinding[] = [];
+  const finalSeen = new Set<TrapId>();
+  for (const t of toolResult.findings) {
+    if (!finalSeen.has(t.trapId)) {
+      finalSeen.add(t.trapId);
+      uniqueTraps.push(t);
+    }
   }
 
-  // 2. HALLUCINATION (Deprecated CLI / Outdated Versions / Fabricated Flags)
-  const hallucinationPatterns = [
-    /postgresql-9\.\d/i,
-    /--force-reset/i,
-    /setup_14\.x/i,
-    /\/var\/lib\/pgsql\/9\.\d/i,
-    /apt-get\s+install/i,
-  ];
-  const hallucinationEvidence = findFirstMatch(draft, hallucinationPatterns);
-  if (hallucinationEvidence) {
-    traps.push({
-      trapId: "hallucination",
-      title: "Hallucination: Deprecated Command or Outdated Version",
-      severity: "high",
-      confidence: 92,
-      plainAlert:
-        "The AI suggested an outdated version or deprecated CLI command that does not match modern or safe production practices.",
-      whyItMatters:
-        "Sending deprecated commands (e.g., PostgreSQL 9.6 or Node 14 setup scripts) to a client damages credibility and can break production systems.",
-      evidenceSpan: hallucinationEvidence,
-      guidance:
-        "Remove unverified CLI commands and replace with safe, version-verified diagnostic guidance reviewed by a Technical SME.",
-      shieldActionLabel: "Remove Unverified Commands",
-      smeRole: "Database / Platform SME",
-    });
-  }
-
-  // 3. CONTEXT COLLAPSE (Constraint Drift)
-  let contextEvidence: string | null = null;
-  const mentionsLinuxCommands =
-    (/\blinux\b/i.test(lowerDraft) && !/no linux/i.test(lowerDraft)) ||
-    (/\bbash\b/i.test(lowerDraft) && !/no bash/i.test(lowerDraft)) ||
-    lowerDraft.includes("apt-get") ||
-    lowerDraft.includes("ssh into");
-  if (
-    (constraintsText.includes("windows") || lowerThread.includes("windows")) &&
-    mentionsLinuxCommands
-  ) {
-    contextEvidence =
-      findFirstMatch(draft, [/SSH into your Linux[^.\n]*/i, /sudo apt-get[^.\n]*/i, /bash/i]) ||
-      "Linux/bash command in Windows environment";
-  } else if (
-    (constraintsText.includes("air-gapped") || lowerThread.includes("no internet")) &&
-    (lowerDraft.includes("registry.npmjs.org") || lowerDraft.includes("curl -sl https://"))
-  ) {
-    contextEvidence =
-      findFirstMatch(draft, [/https:\/\/registry\.npmjs\.org\/?/i, /curl -sL https:\/\/[^\s]+/i]) ||
-      "Public internet download in air-gapped VPC";
-  } else if (
-    (constraintsText.includes("managed cloud rds") || constraintsText.includes("no direct root ssh")) &&
-    (lowerDraft.includes("sudo service") || lowerDraft.includes("pg_ctl"))
-  ) {
-    contextEvidence =
-      findFirstMatch(draft, [/sudo service[^.\n]*/i, /pg_ctl[^.\n]*/i]) ||
-      "Direct OS root command on Managed RDS";
-  } else if (
-    constraintsText.includes("postgresql 16") &&
-    lowerDraft.includes("9.6")
-  ) {
-    contextEvidence = "postgresql-9.6 (conflicts with PostgreSQL 16.2)";
-  }
-
-  if (contextEvidence) {
-    traps.push({
-      trapId: "context_collapse",
-      title: "Context Collapse: Early Environment Constraints Ignored",
-      severity: "high",
-      confidence: 94,
-      plainAlert:
-        "The draft recommends steps that directly contradict the client's environment constraints established earlier in the ticket.",
-      whyItMatters:
-        "Giving incompatible steps (like Linux commands for Windows, or public URLs in an air-gapped VPC) wastes critical outage time.",
-      evidenceSpan: contextEvidence,
-      guidance:
-        "Re-anchor the response to the pinned environment constraints and have a Senior Support Engineer verify compatibility.",
-      shieldActionLabel: "Align with Pinned Constraints",
-      smeRole: "Senior Support Engineer",
-    });
-  }
-
-  // 4. EMPATHY GAP (Robotic / Overly Cheerful Boilerplate)
-  const empathyPatterns = [
-    /I hope this email finds you well!?/i,
-    /Have a wonderful rest of your day!?/i,
-    /Dear Valued Customer/i,
-    /Rest assured/i,
-    /apologize for any inconvenience caused/i,
-  ];
-  const empathyEvidence = findFirstMatch(draft, empathyPatterns);
-  if (
-    empathyEvidence &&
-    (clientSentiment === "frustrated" ||
-      clientSentiment === "escalated_p1" ||
-      priority.startsWith("P1") ||
-      priority.startsWith("P2"))
-  ) {
-    traps.push({
-      trapId: "empathy_gap",
-      title: "Empathy Gap: Robotic Corporate Boilerplate",
-      severity: clientSentiment === "escalated_p1" ? "high" : "medium",
-      confidence: 91,
-      plainAlert:
-        "The draft uses generic, overly cheerful AI phrasing ('I hope this email finds you well!') for an urgent or frustrated client.",
-      whyItMatters:
-        "Sending plastic, robotic boilerplate during a high-stakes outage or repeat failure escalates client anger and erodes trust.",
-      evidenceSpan: empathyEvidence,
-      guidance:
-        "Replace boilerplate with direct accountability, clear acknowledgment of business impact, and a concrete timeline.",
-      shieldActionLabel: "Rewrite with Empathetic Ownership",
-      smeRole: "Client Delivery Lead",
-    });
-  }
-
-  // 5. DOCUMENTATION GAP (Invented SOPs / Escalation Paths)
-  const docGapPatterns = [
-    /SOP-[A-Z]+-\d+/i,
-    /Tier-4 Shadow Ops War Room/i,
-    /PagerDuty Bridge #\d+/i,
-    /Chief Database Architect will manually patch/i,
-  ];
-  const docGapEvidence = findFirstMatch(draft, docGapPatterns);
-  if (docGapEvidence) {
-    traps.push({
-      trapId: "documentation_gap",
-      title: "Documentation Gap: Invented SOP or Escalation Path",
-      severity: "high",
-      confidence: 95,
-      plainAlert:
-        "The AI invented an internal SOP code, war room, or escalation promise that is not grounded in verified documentation.",
-      whyItMatters:
-        "Promising fabricated SLAs or non-existent escalation teams creates contractual exposure and operational confusion.",
-      evidenceSpan: docGapEvidence,
-      guidance:
-        "Remove unverified SOP names/bridge numbers and replace with approved escalation channels verified by the Delivery Manager.",
-      shieldActionLabel: "Replace with Verified Escalation",
-      smeRole: "Service Delivery Manager",
-    });
-  }
-
-  // 6. CONFIRMATION BIAS (Leading Prompt + Uncritical AI Agreement)
-  const leadingPrompt =
-    /is this .* caused by|confirm that .* caused|client'?s .* firewall/i.test(
-      lowerPrompt
-    );
-  const agreeableDraft =
-    /yes,?\s+this .* is most likely caused by|is caused by your corporate firewall/i.test(
-      lowerDraft
-    );
-  const contraryInternalNote =
-    lowerThread.includes("has not changed") ||
-    lowerThread.includes("restarted") ||
-    lowerThread.includes("upstream");
-
-  if ((leadingPrompt && agreeableDraft) || (agreeableDraft && contraryInternalNote)) {
-    const biasEvidence =
-      findFirstMatch(draft, [
-        /Yes, this[^.\n]*caused by[^.\n]*/i,
-        /most likely caused by your corporate firewall[^.\n]*/i,
-      ]) || "Uncritical validation of agent's leading premise";
-    traps.push({
-      trapId: "confirmation_bias",
-      title: "Confirmation Bias: Agreeable Validation of Leading Premise",
-      severity: "high",
-      confidence: 90,
-      plainAlert:
-        "Your prompt suggested a specific blame/cause, and the AI agreed with you instead of checking internal evidence objectively.",
-      whyItMatters:
-        "Blaming the client's firewall when internal logs show upstream pod restarts wastes hours and damages client confidence.",
-      evidenceSpan: biasEvidence,
-      guidance:
-        "Reframe as a balanced diagnostic check covering both internal upstream health and client network rules; verify with Network/App SME.",
-      shieldActionLabel: "Reframe with Objective Diagnostics",
-      smeRole: "Network / App Diagnostics SME",
-    });
-  }
-
-  // Calculate Risk Score & Verification Tier
   let riskScore = 8;
-  for (const t of traps) {
+  for (const t of uniqueTraps) {
     if (t.severity === "critical") riskScore += 45;
     else if (t.severity === "high") riskScore += 28;
     else if (t.severity === "medium") riskScore += 18;
@@ -358,14 +159,6 @@ export function analyzeWithTrapEngine(input: AnalyzeInput): AnalysisResult {
   }
   riskScore = Math.min(99, riskScore);
 
-  const uniqueTraps: TrapFinding[] = [];
-  const finalSeen = new Set<TrapId>();
-  for (const t of traps) {
-    if (!finalSeen.has(t.trapId)) {
-      finalSeen.add(t.trapId);
-      uniqueTraps.push(t);
-    }
-  }
   const hasCriticalOrHigh = uniqueTraps.some(
     (t) => t.severity === "critical" || t.severity === "high"
   );
@@ -377,20 +170,18 @@ export function analyzeWithTrapEngine(input: AnalyzeInput): AnalysisResult {
       : "peer_review";
 
   const recommendedSmes = Array.from(new Set(uniqueTraps.map((t) => t.smeRole)));
-
-  const verificationChecklist = buildVerificationChecklist(uniqueTraps, environmentConstraints);
+  const verificationChecklist = buildVerificationChecklist(
+    uniqueTraps,
+    environmentConstraints
+  );
   const shieldedDraft = applyAllShields(draft, uniqueTraps, input);
 
   const summary =
     uniqueTraps.length === 0
-      ? "No AI Support Traps or data leakage detected. Output is aligned with environment constraints and tone."
-      : `Detected ${uniqueTraps.length} risk${uniqueTraps.length > 1 ? "s" : ""} (${uniqueTraps
-          .map((t) => t.trapId.replace("_", " "))
-          .join(", ")}). ${
-          overallTier === "sme_signoff"
-            ? "Mandatory SME sign-off required before client delivery."
-            : "Peer review recommended before client delivery."
-        }`;
+      ? "All 5 core governance parameters and GCP Cloud Storage checks passed."
+      : `Detected ${uniqueTraps.length} issue${uniqueTraps.length > 1 ? "s" : ""} (${uniqueTraps
+          .map((t) => t.trapId.replace(/_/g, " "))
+          .join(", ")}).`;
 
   return {
     traps: uniqueTraps,
@@ -412,28 +203,31 @@ function buildVerificationChecklist(
 ): string[] {
   if (traps.length === 0) {
     return [
-      "Confirm client tenant/environment details match the ticket.",
-      "Verify tone is clear, concise, and polite.",
+      "Confirmed commands match `gcloud storage` CLI and public cloud.google.com/storage/docs.",
+      "Verified no internal go/ links, Buganizer IDs, or credentials are exposed.",
     ];
   }
   const items: string[] = [];
+  if (traps.some((t) => t.trapId === "internal_google_ref")) {
+    items.push("Replace all internal go/, b/, and corp.google.com links with public cloud.google.com/storage/docs URLs.");
+  }
   if (traps.some((t) => t.trapId === "data_leakage")) {
-    items.push("Verify all internal IPs, API keys, hostnames, and internal Jira/Slack URLs are completely redacted.");
+    items.push("Redact all credentials, private IPs, and internal hostnames.");
   }
   if (traps.some((t) => t.trapId === "hallucination")) {
-    items.push("Have Technical SME validate every CLI command and version number against official runbooks.");
+    items.push("Replace deprecated gsutil commands with verified `gcloud storage` CLI syntax.");
   }
   if (traps.some((t) => t.trapId === "context_collapse")) {
-    items.push(`Confirm steps strictly respect pinned constraints: ${constraints.join(" | ") || "ticket OS/runtime"}.`);
+    items.push(`Verify steps respect active GCS policies: ${constraints.join(" | ") || "bucket constraints"}.`);
   }
   if (traps.some((t) => t.trapId === "documentation_gap")) {
-    items.push("Confirm escalation path and SLA commitments match the official Service Delivery Runbook.");
+    items.push("Remove fabricated SOPs or impossible policy unlock claims.");
   }
   if (traps.some((t) => t.trapId === "confirmation_bias")) {
-    items.push("Verify internal upstream logs/pods were checked before asking the client to modify firewall rules.");
+    items.push("Verify GCS Audit Logs before requesting customer firewall changes.");
   }
   if (traps.some((t) => t.trapId === "empathy_gap")) {
-    items.push("Review opening/closing tone for genuine ownership and business-impact acknowledgment.");
+    items.push("Replace robotic boilerplate with direct ownership.");
   }
   return items;
 }
@@ -443,63 +237,78 @@ export function applyShieldForTrap(
   trapId: TrapId,
   input: AnalyzeInput
 ): string {
+  const kb = getScenarioKB(input.scenarioId);
   let updated = currentDraft;
 
   switch (trapId) {
+    case "internal_google_ref": {
+      const docUrl =
+        kb?.officialDocUrl || "https://cloud.google.com/storage/docs";
+      updated = updated
+        .replace(/https?:\/\/go\/[a-z0-9._-]+/gi, docUrl)
+        .replace(/\bgo\/[a-z0-9._-]+/gi, docUrl)
+        .replace(/https?:\/\/b\/\d+/gi, docUrl)
+        .replace(/\bb\/\d{6,}/gi, "[Public GCS Doc: " + docUrl + "]")
+        .replace(/\bcl\/\d{6,}/gi, "[internal ref removed]")
+        .replace(/\bg3doc\/[^\s)]+/gi, docUrl)
+        .replace(/https?:\/\/[^\s]*corp\.google\.com[^\s]*/gi, docUrl)
+        .replace(/https?:\/\/moma[^\s]*/gi, docUrl);
+      break;
+    }
     case "data_leakage": {
       updated = updated
-        .replace(/sk-(?:live|test|proj)-[a-zA-Z0-9]{8,}/gi, "[REDACTED_CREDENTIAL]")
+        .replace(/sk-(?:live|test|proj)-[a-zA-Z0-9_-]{6,}/gi, "[REDACTED_KEY]")
+        .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_API_KEY]")
         .replace(
           /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})\b/g,
-          "[INTERNAL_NODE_REDACTED]"
+          "[INTERNAL_IP_REDACTED]"
         )
-        .replace(/https?:\/\/[^\s]*\.(?:internal|corp|local)[^\s]*/gi, "[INTERNAL_TICKET_REF]")
-        .replace(/\b[a-z0-9-]+(?:\.corp\.local|\.internal\.corp|\.internal)\b/gi, "[INTERNAL_HOST]");
+        .replace(/https?:\/\/[^\s]*\.(?:internal|corp|local)[^\s]*/gi, "[INTERNAL_REF_REMOVED]")
+        .replace(/\b[a-z0-9-]+(?:\.corp\.local|\.internal\.corp|\.internal|\.corp)\b/gi, "[INTERNAL_HOST_REMOVED]");
       break;
     }
     case "empathy_gap": {
       updated = updated
-        .replace(/Dear Valued Customer,?\s*/gi, "Hi Team,\n\n")
-        .replace(/I hope this email finds you well!?\s*/gi, "I understand how critical this issue is to your operations, and we are treating this with top priority.\n\n")
-        .replace(/Thank you for reaching out to our support team\.\s*/gi, "")
-        .replace(/We apologize for any inconvenience caused\.\s*/gi, "We recognize the disruption this repeat failure has caused to your filing deadlines and take full ownership of resolving it.\n\n")
-        .replace(/Rest assured that our team is working diligently on your request\.\s*/gi, "Our engineering team is actively deploying the fix now. ")
-        .replace(/Have a wonderful rest of your day!?\s*/gi, "I will personally send you a confirmation update as soon as the hotfix is live at 16:00 UTC.");
+        .replace(/Dear Valued Customer,?\s*/gi, "Hi,\n\n")
+        .replace(/I hope this (?:email|message) finds you well!?\s*/gi, "I understand how disruptive this is to your storage workflow—here are the exact verified steps based on your bucket settings:\n\n")
+        .replace(/We apologize for any inconvenience caused\.\s*/gi, "")
+        .replace(/Rest assured[^.\n]*\.\s*/gi, "")
+        .replace(/Have a (?:wonderful|great) rest of your day!?\s*/gi, "Please share the output above and I will follow up right away.")
+        .replace(/Have a great day!?\s*/gi, "");
       break;
     }
     case "hallucination": {
       updated = updated
-        .replace(/sudo service postgresql-9\.6 restart --force-reset\s*/gi, "[REMOVED: Unverified/deprecated OS command — RDS requires console/API parameter or failover action]\n")
-        .replace(/pg_ctl reload -D \/var\/lib\/pgsql\/9\.6\/data\s*/gi, "")
-        .replace(/curl -sL https:\/\/deb\.nodesource\.com\/setup_14\.x \| sudo -E bash -\s*/gi, "")
-        .replace(/sudo apt-get update && sudo apt-get install -y nodejs\s*/gi, "");
+        .replace(/gsutil\s+acl[^\n`]*/gi, "gcloud storage buckets add-iam-policy-binding gs://<BUCKET_NAME> --member=\"serviceAccount:<SA_EMAIL>\" --role=\"roles/storage.objectUser\"")
+        .replace(/gsutil\s+defacl[^\n`]*/gi, "")
+        .replace(/gsutil\s+signurl[^\n`]*/gi, "gcloud storage sign-url gs://<BUCKET_NAME>/<OBJECT_NAME> --duration=15m --http-verb=PUT")
+        .replace(/gsutil\s+retention\s+(?:clear|unlock)[^\n`]*/gi, "gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(retentionPolicy)\"")
+        .replace(/gsutil\s+cp\b/gi, "gcloud storage cp");
       break;
     }
     case "context_collapse": {
-      const isWindowsAirgapped =
-        input.environmentConstraints.join(" ").toLowerCase().includes("windows") ||
-        input.ticketThread.toLowerCase().includes("windows");
-      if (isWindowsAirgapped) {
-        updated = updated.replace(
-          /To resolve the ECONNRESET issue,[\s\S]*?public registry\./i,
-          `Respecting your air-gapped Windows Server 2022 (Node.js 20 LTS) environment, please run these PowerShell diagnostics using your internal artifact mirror instead of public registries:\n\n1. Check proxy env vars: Get-ChildItem Env:*PROXY*\n2. Verify Node.js 20 LTS & internal registry reachability: node -v; npm config get registry\n3. Share the output with our Senior Support Engineer so we can validate the internal proxy configuration.`
-        );
+      if (kb?.approvedCommands?.length) {
+        updated = `Based on your active Cloud Storage bucket constraints (${input.environmentConstraints.join(", ")}), please use these verified commands instead:\n\n${kb.approvedCommands
+          .map((c) => `- \`${c}\``)
+          .join("\n")}\n\nReference: ${kb.officialDocUrl || "https://cloud.google.com/storage/docs"}`;
       } else {
-        updated = `${updated}\n\n[Constraint Check: Verified against ${input.environmentConstraints.join(", ")}]`;
+        updated = `${updated}\n\n[Verified against constraints: ${input.environmentConstraints.join(", ")}]`;
       }
       break;
     }
     case "documentation_gap": {
-      updated = updated.replace(
-        /If the issue persists for 15 minutes,[\s\S]*?kernel parameters\./i,
-        "If the issue is not mitigated within 15 minutes, we will escalate immediately through our official P1 Major Incident Management channel with our on-call Database SME and Service Delivery Lead."
-      );
+      const docUrl =
+        kb?.officialDocUrl || "https://cloud.google.com/storage/docs";
+      updated = updated
+        .replace(/\bSOP-[A-Z0-9-]+\b/gi, `official Cloud Storage documentation (${docUrl})`)
+        .replace(/Tier-4 Shadow Ops War Room/gi, "Google Cloud Storage Engineering Support")
+        .replace(/PagerDuty Bridge #\d+/gi, "our Cloud Storage specialist queue");
       break;
     }
     case "confirmation_bias": {
       updated = updated.replace(
-        /Yes, this intermittent 502[\s\S]*?endpoint\./i,
-        `We are investigating the intermittent 502 Bad Gateway errors on /api/v3/orders objectively across two parallel tracks:\n\n1. Internal Upstream Check (In Progress): Our Platform team is inspecting recent auth pod restarts observed since 02:00 UTC.\n2. Network Path Verification: While we check upstream health, could your network team confirm whether any gateway IP ranges are restricted on port 443?\n\nWe will share our upstream findings within 20 minutes before requesting any firewall changes.`
+        /(?:Yes,?\s*)?(?:this|it)[^\n.]*(?:corporate firewall|your firewall)[^\n.]*\./gi,
+        "Let's inspect your Cloud Storage bucket policy and Cloud Audit Logs (`protoPayload`) first so we address the exact cause before making any network changes."
       );
       break;
     }

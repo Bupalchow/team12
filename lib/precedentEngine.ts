@@ -67,21 +67,18 @@ export function extractSignals(input: PrecedentInput): ExtractedSignals {
   const combined = `${input.title} ${input.ticketThread} ${input.environmentConstraints.join(" ")}`;
   const lower = combined.toLowerCase();
 
-  let component = input.category || "General Platform";
-  if (/gateway|v4\.2|batch/i.test(lower)) component = "Gateway / Batch Sync";
-  else if (/postgres|rds|connection pool|pgbouncer/i.test(lower)) component = "PostgreSQL RDS";
-  else if (/eks|kubernetes|pod|oomkill/i.test(lower)) component = "Kubernetes / EKS";
-  else if (/windows|node\.js|air-gapped/i.test(lower)) component = "Windows Runtime";
-  else if (/tls|certificate|handshake/i.test(lower)) component = "API Gateway / TLS";
-  else if (/saml|okta|sso/i.test(lower)) component = "Identity & Access (SAML)";
-  else if (/invoice|pdf|billing/i.test(lower)) component = "Billing Portal";
-  else if (/soc2|audit|checksum/i.test(lower)) component = "Compliance & Reporting";
-  else if (/502|\/api\/v3\/orders/i.test(lower)) component = "Edge Ingress / Orders API";
+  let component = input.category || "Google Cloud Storage";
+  if (/ubla|uniform|acl|predefinedacl/i.test(lower)) component = "Cloud Storage (UBLA / IAM)";
+  else if (/bucket lock|retention|worm|retentionpolicynotmet/i.test(lower)) component = "Cloud Storage (Bucket Lock)";
+  else if (/vpc-sc|vpc service controls|perimeter/i.test(lower)) component = "Cloud Storage (VPC-SC)";
+  else if (/signed url|cors|signblob|signaturedoesnotmatch/i.test(lower)) component = "Cloud Storage (Signed URLs)";
+  else if (/autoclass|lifecycle|setstorageclass|nearline|archive/i.test(lower)) component = "Cloud Storage (Autoclass)";
+  else if (/gsutil|gcloud storage|bucket|gcs|gs:\/\//i.test(lower)) component = "Google Cloud Storage";
 
   const versionMatch =
-    combined.match(/\b(?:v\d+\.\d+(?:\.\d+)?|16\.2|1\.30|TLS\s*1\.3|SAML\s*2\.0|Windows\s*Server\s*2022)\b/i)?.[0] ||
+    combined.match(/\b(?:UBLA|V4|VPC-SC|Autoclass|WORM|gcloud storage)\b/i)?.[0] ||
     input.environmentConstraints[0] ||
-    "Unspecified";
+    "Cloud Storage";
 
   const symptom = input.title;
   const environment = input.environmentConstraints.join(" • ") || "Standard Cloud";

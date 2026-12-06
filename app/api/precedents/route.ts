@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runPrecedentTriage, PrecedentInput } from "@/lib/precedentEngine";
+import { callGemini, resolveGeminiConfig } from "@/lib/gemini";
 import { PrecedentTriageResult } from "@/lib/types";
 
 interface ChatTurn {
@@ -7,49 +8,27 @@ interface ChatTurn {
   text: string;
 }
 
-async function callLiteLLMChat(
+async function callGeminiChat(
   systemPrompt: string,
   history: ChatTurn[],
   question: string
 ): Promise<string | null> {
-  const apiKey = process.env.LITELLM_API_KEY || "";
-  if (!apiKey) return null;
-
-  const baseUrl = (
-    process.env.LITELLM_BASE_URL || "https://genailab.tcs.in"
-  ).replace(/\/+$/, "");
-  const model = process.env.LITELLM_MODEL || "azure/genailab-maas-gpt-4.1";
-
-  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 18000);
+  const config = resolveGeminiConfig();
+  if (!config.apiKey || config.mode === "hybrid_only") return null;
 
   try {
-    const res = await fetch(`${baseUrl}/v1/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.25,
-        messages: [
-          { role: "system", content: systemPrompt },
-          ...history.map((m) => ({ role: m.role, content: m.text })),
-          { role: "user", content: question },
-        ],
-      }),
-      signal: controller.signal,
-    });
-
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data?.choices?.[0]?.message?.content?.trim() || null;
-  } catch {
+    return await callGemini(
+      config,
+      [
+        { role: "system", content: systemPrompt },
+        ...history.map((m) => ({ role: m.role, content: m.text })),
+        { role: "user", content: question },
+      ],
+      { temperature: 0.25 }
+    );
+  } catch (err) {
+    console.warn("Gemini precedent chat fallback:", err);
     return null;
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -157,7 +136,7 @@ ${contextLines}
 
 Answer the TSR's question concisely (2-5 sentences or short numbered steps) strictly grounded in the retrieved precedents above. Highlight any version mismatch or unverified resolution warnings if relevant. Never fabricate bug IDs, SOPs, or commands not present in the retrieved precedents.`;
 
-      const llmReply = await callLiteLLMChat(
+      const llmReply = await callGeminiChat(
         systemPrompt,
         body.history || [],
         body.question.trim()
@@ -167,7 +146,7 @@ Answer the TSR's question concisely (2-5 sentences or short numbered steps) stri
         reply:
           llmReply ||
           buildDeterministicTriageReply(body.question.trim(), body.triage),
-        source: llmReply ? "litellm" : "grounded-engine",
+        source: llmReply ? "gemini" : "grounded-engine",
       });
     }
 

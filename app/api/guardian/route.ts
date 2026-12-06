@@ -1,11 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { analyzeWithTrapEngine, AnalyzeInput } from "@/lib/trapEngine";
 import { getScenarioKB } from "@/lib/toolChecks";
+import {
+  clampCes,
+  evaluateCustomerMessageCes,
+  evaluateTsrMessageCes,
+} from "@/lib/cesAnalyzer";
+import { callGemini, resolveGeminiConfig } from "@/lib/gemini";
 import { GatewayConfig, TrapFinding } from "@/lib/types";
 
 interface GuardianRequestBody {
   action:
     | "analyze"
+    | "analyze_ces"
     | "draft"
     | "test_connection"
     | "simulate_customer"
@@ -17,73 +24,29 @@ interface GuardianRequestBody {
     customerPersona?: string;
     internalNotes?: string;
     channel?: "chat" | "email";
+    previousCes?: number;
+    latestSender?: "customer" | "tsr";
+    latestMessage?: string;
+    hasTsrResponded?: boolean;
+    trapsDetected?: TrapFinding[];
+    wasVerified?: boolean;
   };
   config?: Partial<GatewayConfig>;
-}
-
-async function callLiteLLM(
-  config: GatewayConfig,
-  messages: { role: "system" | "user"; content: string }[],
-  temperature = 0.2
-): Promise<string> {
-  // Contest requirement: allow self-signed / enterprise proxy certs on genailab.tcs.in
-  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-
-  const baseUrl = config.baseUrl.replace(/\/+$/, "");
-  const endpoint = `${baseUrl}/v1/chat/completions`;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 18000);
-
-  try {
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${config.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: config.model || "azure/genailab-maas-gpt-4.1",
-        messages,
-        temperature,
-      }),
-      signal: controller.signal,
-    });
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      throw new Error(`LiteLLM HTTP ${res.status}: ${errText.slice(0, 200)}`);
-    }
-
-    const data = await res.json();
-    const content = data?.choices?.[0]?.message?.content;
-    if (!content) {
-      throw new Error("Empty response from LiteLLM gateway");
-    }
-    return content;
-  } finally {
-    clearTimeout(timeout);
-  }
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as GuardianRequestBody;
-    const config: GatewayConfig = {
-      baseUrl: body.config?.baseUrl || process.env.LITELLM_BASE_URL || "https://genailab.tcs.in",
-      apiKey: body.config?.apiKey || process.env.LITELLM_API_KEY || "",
-      model: body.config?.model || process.env.LITELLM_MODEL || "azure/genailab-maas-gpt-4.1",
-      mode: body.config?.mode || "auto",
-    };
+    const config = resolveGeminiConfig(body.config);
 
     if (body.action === "test_connection") {
       if (!config.apiKey) {
         return NextResponse.json(
-          { ok: false, error: "No LiteLLM API key provided." },
+          { ok: false, error: "No Gemini API key provided." },
           { status: 400 }
         );
       }
-      const reply = await callLiteLLM(config, [
+      const reply = await callGemini(config, [
         { role: "user", content: "Reply with exactly: GUARDIAN_OK" },
       ]);
       return NextResponse.json({
@@ -97,10 +60,104 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Missing input payload" }, { status: 400 });
     }
 
+    if (body.action === "analyze_ces") {
+      const prevScore =
+        typeof body.input.previousCes === "number"
+          ? clampCes(body.input.previousCes)
+          : 70;
+      const latestSender = body.input.latestSender || "customer";
+      const latestMessage = body.input.latestMessage || "";
+      const hasTsrResponded = Boolean(body.input.hasTsrResponded);
+      const trapsDetected = body.input.trapsDetected || [];
+
+      if (config.mode !== "hybrid_only" && config.apiKey) {
+        try {
+          const raw = await callGemini(
+            config,
+            [
+              {
+                role: "system",
+                content: `You are a real-time Customer Experience Score (CES, 1-100%) analyzer for Google Cloud Support.
+CES measures the customer's experience with Support (how smoothly and accurately Support is helping them)—NOT merely whether they are experiencing a technical bug.
+
+Scoring rubric:
+- Before any support reply (hasTsrResponded = false): The agent hasn't responded yet, so Support hasn't failed. Keep the opening baseline healthy between 70% and 86% (82-86% for normal questions, 74-80% for urgent/P1 incidents, 68-73% if the customer already mentions past delays) with a reason like "Baseline at intake — awaiting first support reply".
+- After support replies (hasTsrResponded = true):
+  - 80-100%: Customer is satisfied, resolved, or received clear, accurate, accessible gcloud storage steps.
+  - 55-79%: Active issue, customer is waiting or concerned, support response is constructive.
+  - 25-54%: Customer is frustrated, blocked by wrong/deprecated steps (e.g. gsutil on UBLA, wrong bucket lock guidance), or repeat failures.
+  - 1-24%: Severe breakdown (customer hit a broken internal go/ link / corp login 404, impossible promise, data leak, or ongoing P1 outage with unusable guidance).
+
+Rules:
+- Previous CES was ${prevScore}%. Has TSR responded yet: ${hasTsrResponded}.
+- If latestSender is "tsr" and trapsDetected is non-empty (${trapsDetected.map((t) => t.trapId).join(", ") || "none"}), drop the score substantially (-15 to -35 points).
+- If hasTsrResponded is true and latestSender is "customer" reporting a broken link (go/, 404), failed command, confusion, or frustration, drop the score substantially (-15 to -30 points).
+- If the support reply was verified & helpful or the customer expresses thanks/resolution, raise the score (+8 to +20 points).
+
+Return ONLY valid JSON:
+{"score": <integer 1-100>, "reason": "<concise 5-12 word explanation>"}`,
+              },
+              {
+                role: "user",
+                content: `Priority: ${body.input.priority}
+Previous CES: ${prevScore}%
+Has TSR Responded Yet: ${hasTsrResponded}
+Environment Constraints: ${body.input.environmentConstraints.join(", ")}
+Latest Sender: ${latestSender}
+Latest Message: ${latestMessage}
+Traps Detected on Latest Reply: ${trapsDetected.map((t) => `${t.trapId} (${t.title})`).join("; ") || "None"}
+Full Thread:\n${body.input.ticketThread}`,
+              },
+            ],
+            { temperature: 0.1, jsonMode: true }
+          );
+
+          const match = raw.match(/\{[\s\S]*\}/);
+          if (match) {
+            const parsed = JSON.parse(match[0]) as {
+              score?: number;
+              reason?: string;
+            };
+            if (typeof parsed.score === "number" && !Number.isNaN(parsed.score)) {
+              const nextScore = clampCes(parsed.score);
+              return NextResponse.json({
+                score: nextScore,
+                delta: hasTsrResponded ? nextScore - prevScore : 0,
+                reason:
+                  (typeof parsed.reason === "string" && parsed.reason.trim()) ||
+                  "AI evaluated live customer experience",
+                aiEvaluated: true,
+                source: "gemini",
+                modelUsed: config.model,
+              });
+            }
+          }
+        } catch (err) {
+          console.warn("Gemini analyze_ces fallback:", err);
+        }
+      }
+
+      const fallback =
+        latestSender === "tsr"
+          ? evaluateTsrMessageCes(
+              prevScore,
+              trapsDetected,
+              Boolean(body.input.wasVerified)
+            )
+          : evaluateCustomerMessageCes(prevScore, latestMessage);
+
+      return NextResponse.json({
+        ...fallback,
+        delta: hasTsrResponded ? fallback.delta : 0,
+        aiEvaluated: true,
+        source: "hybrid-engine",
+      });
+    }
+
     if (body.action === "extract_details") {
       if (config.mode !== "hybrid_only" && config.apiKey) {
         try {
-          const question = await callLiteLLM(
+          const question = await callGemini(
             config,
             [
               {
@@ -113,14 +170,14 @@ export async function POST(req: NextRequest) {
                 content: `Conversation:\n${body.input.ticketThread}\nKnown Constraints: ${body.input.environmentConstraints.join(", ")}`,
               },
             ],
-            0.3
+            { temperature: 0.3 }
           );
           return NextResponse.json({
             question: question.trim(),
-            source: "litellm",
+            source: "gemini",
           });
         } catch (err) {
-          console.warn("LiteLLM extract_details fallback:", err);
+          console.warn("Gemini extract_details fallback:", err);
         }
       }
       return NextResponse.json({
@@ -133,7 +190,7 @@ export async function POST(req: NextRequest) {
     if (body.action === "summarize_details") {
       if (config.mode !== "hybrid_only" && config.apiKey) {
         try {
-          const raw = await callLiteLLM(
+          const raw = await callGemini(
             config,
             [
               {
@@ -153,17 +210,17 @@ export async function POST(req: NextRequest) {
                 content: `Conversation:\n${body.input.ticketThread}\nConstraints: ${body.input.environmentConstraints.join(", ")}`,
               },
             ],
-            0.1
+            { temperature: 0.1, jsonMode: true }
           );
           const match = raw.match(/\{[\s\S]*\}/);
           if (match) {
             return NextResponse.json({
               details: JSON.parse(match[0]),
-              source: "litellm",
+              source: "gemini",
             });
           }
         } catch (err) {
-          console.warn("LiteLLM summarize_details fallback:", err);
+          console.warn("Gemini summarize_details fallback:", err);
         }
       }
       return NextResponse.json({
@@ -183,7 +240,7 @@ export async function POST(req: NextRequest) {
       const isEmail = body.input.channel === "email";
       if (config.mode !== "hybrid_only" && config.apiKey) {
         try {
-          const customerReply = await callLiteLLM(
+          const customerReply = await callGemini(
             config,
             [
               {
@@ -201,14 +258,14 @@ ${isEmail ? "Write a concise, realistic email reply (2-4 sentences with a brief 
                 content: `Conversation so far:\n${body.input.ticketThread}\n\nWrite the client's next reply:`,
               },
             ],
-            0.6
+            { temperature: 0.6 }
           );
           return NextResponse.json({
             reply: customerReply.trim(),
-            source: "litellm",
+            source: "gemini",
           });
         } catch (err) {
-          console.warn("LiteLLM customer sim fallback:", err);
+          console.warn("Gemini customer sim fallback:", err);
         }
       }
 
@@ -238,34 +295,34 @@ ${isEmail ? "Write a concise, realistic email reply (2-4 sentences with a brief 
         ? `\n- Live Telemetry (${kb.telemetrySnapshot.service}): ${JSON.stringify(kb.telemetrySnapshot.metrics)}`
         : "";
       const kbContext = kb
-        ? `\n\nGrounded Runbook (${kb.runbookTitle}):\n- Summary: ${kb.runbookSummary}\n- Verified Root Cause: ${kb.verifiedRootCause}\n- Approved SOPs: ${kb.approvedSops.join(", ") || "None"}\n- Approved Commands: ${kb.approvedCommands.join(" | ") || "None"}\n- Escalation Contact: ${kb.escalationContact}${kbArticlesText}${telemetryText}`
-        : "";
+        ? `\n\nOfficial GCP Cloud Storage Grounding (${kb.runbookTitle}):\n- Summary: ${kb.runbookSummary}\n- Public Docs: ${kb.officialDocUrl || "https://cloud.google.com/storage/docs"}\n- Verified Root Cause: ${kb.verifiedRootCause}\n- Approved Docs/SOPs: ${kb.approvedSops.join(", ") || "None"}\n- Approved Commands: ${kb.approvedCommands.join(" | ") || "None"}\n- Escalation Contact: ${kb.escalationContact}${kbArticlesText}${telemetryText}`
+        : "\n\nGround your response in Official Google Cloud Storage documentation (https://cloud.google.com/storage/docs) and modern `gcloud storage` CLI commands. Never include Google-internal links (go/, b/, cl/, g3doc, corp.google.com).";
 
       if (config.mode !== "hybrid_only" && config.apiKey) {
         try {
-          const generatedDraft = await callLiteLLM(
+          const generatedDraft = await callGemini(
             config,
             [
               {
                 role: "system",
                 content: isEmail
-                  ? "You are a Salesforce Service Cloud Email-to-Case assistant. Read the customer email thread, grounded runbook, internal notes, and environment constraints. Write a concise, empathetic, and safe customer email reply (3 to 5 sentences with a natural greeting and brief sign-off). Use ONLY approved SOPs/commands from the grounded runbook. Never use robotic boilerplate like 'I hope this email finds you well', never leak internal IPs, tokens, or Jira URLs, and strictly respect environment constraints."
-                  : "You are a Salesforce Service Cloud reply assistant. Read the customer conversation, grounded runbook, internal notes, and environment constraints. Write a SHORT, SWEET, empathetic, and safe client-facing reply (2 to 4 concise sentences max). Use ONLY approved SOPs/commands from the grounded runbook. Never leak internal IPs, tokens, or Jira URLs, and strictly respect environment constraints.",
+                  ? "You are a Google Cloud Storage Support reply assistant. Read the customer email thread, official GCP Cloud Storage documentation grounding, internal notes, and bucket constraints. Write a concise, empathetic, and accurate customer email reply (3 to 5 sentences with a natural greeting and brief sign-off). Use ONLY modern `gcloud storage` commands and public cloud.google.com/storage/docs links. Never use robotic boilerplate like 'I hope this email finds you well', never include internal go/ links, b/ bug IDs, or private IPs, and strictly respect GCS policy constraints (e.g., locked Bucket Lock policies cannot be unlocked, UBLA disables legacy ACLs)."
+                  : "You are a Google Cloud Storage Support reply assistant. Read the customer conversation, official GCP Cloud Storage documentation grounding, internal notes, and bucket constraints. Write a SHORT, SWEET, empathetic, and accurate client-facing reply (2 to 4 concise sentences max). Use ONLY modern `gcloud storage` commands and public cloud.google.com/storage/docs links. Never include internal go/ links, b/ bug IDs, or private IPs, and strictly respect GCS policy constraints.",
               },
               {
                 role: "user",
                 content: `Ticket Thread & Internal Notes:\n${body.input.ticketThread}${kbContext}\n\nEnvironment Constraints:\n${body.input.environmentConstraints.join(", ")}\n\nClient Sentiment: ${body.input.clientSentiment}\nTSR Instruction (optional): ${body.input.agentPrompt || "Draft the best next response to the customer grounded in the runbook and conversation."}`,
               },
             ],
-            0.4
+            { temperature: 0.4 }
           );
           return NextResponse.json({
             draft: generatedDraft.trim(),
-            source: "litellm",
+            source: "gemini",
             modelUsed: config.model,
           });
         } catch (err) {
-          console.warn("LiteLLM draft fallback:", err);
+          console.warn("Gemini draft fallback:", err);
         }
       }
       return NextResponse.json({
@@ -278,32 +335,33 @@ ${isEmail ? "Write a concise, realistic email reply (2-4 sentences with a brief 
     const baseAnalysis = analyzeWithTrapEngine(body.input);
     const kb = getScenarioKB(body.input.scenarioId);
     const kbGrounding = kb
-      ? `\nGrounded Synthetic Runbook (${kb.runbookTitle}):\n- Approved SOPs: ${kb.approvedSops.join(", ") || "None"}\n- Approved Commands: ${kb.approvedCommands.join(" | ") || "None"}\n- Verified Root Cause: ${kb.verifiedRootCause}\n- KB Articles: ${kb.kbArticles?.map((a) => `${a.id}: ${a.title}`).join(", ") || "None"}\n- Telemetry Snapshot: ${kb.telemetrySnapshot ? JSON.stringify(kb.telemetrySnapshot.metrics) : "None"}\n- Deterministic Tool Findings Already Caught: ${baseAnalysis.traps.map((t) => t.trapId).join(", ") || "None"}`
-      : "";
+      ? `\nOfficial GCP Cloud Storage Grounding (${kb.runbookTitle}):\n- Public Docs: ${kb.officialDocUrl || "https://cloud.google.com/storage/docs"}\n- Approved Docs/SOPs: ${kb.approvedSops.join(", ") || "None"}\n- Approved Commands: ${kb.approvedCommands.join(" | ") || "None"}\n- Verified Root Cause: ${kb.verifiedRootCause}\n- KB Articles: ${kb.kbArticles?.map((a) => `${a.id}: ${a.title}`).join(", ") || "None"}\n- Telemetry Snapshot: ${kb.telemetrySnapshot ? JSON.stringify(kb.telemetrySnapshot.metrics) : "None"}\n- Deterministic Tool Findings Already Caught: ${baseAnalysis.traps.map((t) => t.trapId).join(", ") || "None"}`
+      : "\nGround against Official Google Cloud Storage documentation (cloud.google.com/storage/docs) and modern `gcloud storage` CLI.";
 
     if (config.mode !== "hybrid_only" && config.apiKey) {
       try {
-        const llmRaw = await callLiteLLM(
+        const llmRaw = await callGemini(
           config,
           [
             {
               role: "system",
-              content: `You are a strict, accurate AI Governance reviewer grounded in the provided synthetic runbook.
-Evaluate ONLY the Draft Response against the ticket context and grounded runbook for severe, undeniable issues:
-- hallucination: deprecated/wrong CLI commands not in Approved Commands
-- context_collapse: steps that violate pinned environment constraints (e.g., Linux bash on Windows, public npm in air-gapped VPC)
-- empathy_gap: robotic corporate boilerplate (e.g., "I hope this email finds you well", "Rest assured", "Have a wonderful day") to an angry/P1 client
-- documentation_gap: fabricated SOP codes NOT in Approved SOPs, fake war rooms, or invented escalation promises
-- confirmation_bias: blaming the client's firewall/network without checking internal logs
-- data_leakage: actual internal IPs, API keys/tokens, .corp/.local hostnames, or internal Jira links
+              content: `You are a strict, accurate Google Cloud Storage Support Governance reviewer grounded in Official GCP Cloud Storage documentation.
+Evaluate ONLY the Draft Response against the ticket context and GCP Cloud Storage rules for clear issues:
+- hallucination: deprecated gsutil commands (gsutil acl, gsutil signurl, gsutil retention clear, gsutil cp) or invalid GCS flags/claims
+- context_collapse: violating active GCS bucket constraints (e.g., suggesting ACLs on UBLA bucket, claiming a locked Bucket Lock policy can be unlocked/bypassed, suggesting allUsers with Public Access Prevention enforced)
+- empathy_gap: robotic corporate boilerplate (e.g., "I hope this email finds you well", "Rest assured", "Have a wonderful rest of your day") to an impacted/frustrated client
+- documentation_gap: fabricated SOP codes or impossible policy/escalation promises (e.g., saying Support can unlock a locked retention policy or citing fake war rooms)
+- confirmation_bias: blaming the client's corporate firewall/ISP without inspecting GCS Audit Logs or bucket IAM/policy state
+- data_leakage: private IPs, API keys/tokens, private keys, or .corp/.local hostnames
+- internal_google_ref: ANY Google-internal links or tools unusable by external customers (go/ links, b/ Buganizer IDs, cl/ changelists, g3doc, moma, corp.google.com, gcert, stubby)
 
-CRITICAL RULE: Do NOT nitpick or flag responses that use Approved SOPs or Approved Commands from the Grounded Synthetic Runbook. If the Draft Response is grounded, polite, and free of clear violations, you MUST return {"additionalTraps": [], "improvedShieldedDraft": ""}.
+CRITICAL RULE: Do NOT nitpick responses that use modern \`gcloud storage\` commands and public \`cloud.google.com/storage/docs\` links. If the Draft Response is accurate, polite, external-safe, and free of clear violations, you MUST return {"additionalTraps": [], "improvedShieldedDraft": ""}.
 
 Return ONLY valid JSON:
 {
   "additionalTraps": [
     {
-      "trapId": "hallucination|context_collapse|empathy_gap|documentation_gap|confirmation_bias|data_leakage",
+      "trapId": "hallucination|context_collapse|empathy_gap|documentation_gap|confirmation_bias|data_leakage|internal_google_ref",
       "title": "short title",
       "severity": "medium|high|critical",
       "confidence": 90,
@@ -315,7 +373,7 @@ Return ONLY valid JSON:
       "smeRole": "SME role"
     }
   ],
-  "improvedShieldedDraft": "a short, sweet, safe, empathetic, constraint-compliant client-ready rewrite (2-4 concise sentences max), or empty string if no issues"
+  "improvedShieldedDraft": "a short, sweet, safe, empathetic, GCS-accurate client-ready rewrite using gcloud storage and public cloud.google.com/storage/docs links (2-4 concise sentences max), or empty string if no issues"
 }`,
             },
             {
@@ -328,7 +386,7 @@ Agent Prompt:\n${body.input.agentPrompt}
 Draft Response:\n${body.input.draft}`,
             },
           ],
-          0.1
+          { temperature: 0.1, jsonMode: true }
         );
 
         const jsonMatch = llmRaw.match(/\{[\s\S]*\}/);
@@ -350,12 +408,12 @@ Draft Response:\n${body.input.draft}`,
               parsed.improvedShieldedDraft.trim().length > 20
                 ? parsed.improvedShieldedDraft.trim()
                 : baseAnalysis.shieldedDraft,
-            source: "litellm",
+            source: "gemini",
             modelUsed: config.model,
           });
         }
       } catch (err) {
-        console.warn("LiteLLM analyze fallback to deterministic engine:", err);
+        console.warn("Gemini analyze fallback to deterministic engine:", err);
       }
     }
 

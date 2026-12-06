@@ -1,310 +1,146 @@
 {
-  "version": "2026.12",
+  "version": "gcp-storage-2026.1",
   "activeCases": [
     {
-      "id": "CASE-9088",
-      "title": "v4.2 Gateway Nightly Batch Sync Stalling at 80%",
-      "component": "Gateway",
-      "version": "v4.2",
-      "status": "Open • Investigating (Opened 2h ago)",
-      "assignedTsr": "Maya Lin (Tier-2 Gateway)",
-      "keywords": ["gateway", "v4.2", "batch", "sync", "stall", "80%", "timeout", "cpu normal"],
-      "summary": "Customer upgraded gateway nodes to v4.2 and sees nightly batch syncs stall at 80% with timeout warnings despite normal CPU/memory.",
+      "id": "INC-4088",
+      "title": "GCS Upload Jobs Failing 400 After Uniform Bucket-Level Access Enforcement",
+      "component": "Cloud Storage (UBLA / IAM)",
+      "version": "UBLA >90d Locked",
+      "status": "Open • Active Guidance Available",
+      "assignedTsr": "Storage IAM Specialist",
+      "keywords": ["ubla", "uniform bucket-level access", "acl", "predefinedacl", "400", "gsutil acl", "iam"],
+      "summary": "Legacy client libraries sending predefinedAcl or gsutil acl fail with HTTP 400 once UBLA is active or permanently locked (>90 days).",
       "steps": [
-        "Link ticket as concurrent v4.2 batch-stall incident with Maya Lin.",
-        "Apply PB-109 async worker pool workaround while BUG-3312 fix is in progress."
+        "Verify UBLA state: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"value(iamConfiguration.uniformBucketLevelAccess)\"",
+        "Remove predefinedAcl / gsutil acl calls and grant roles/storage.objectUser via gcloud storage buckets add-iam-policy-binding."
       ]
     },
     {
-      "id": "INC-4089",
-      "title": "PostgreSQL 16 RDS PgBouncer Pool Saturation During Peak Checkout",
-      "component": "PostgreSQL RDS",
-      "version": "16.2",
-      "status": "Open • P1 Bridge Active (Opened 45m ago)",
-      "assignedTsr": "Rohan Kapoor (DB SRE)",
-      "keywords": ["postgresql", "rds", "connection pool", "exhaustion", "checkout", "pgbouncer", "498/500"],
-      "summary": "Another FinTech tenant on Managed PostgreSQL 16.2 RDS is hitting idle-in-transaction pool saturation after checkout-worker v2.14.0.",
+      "id": "INC-4101",
+      "title": "GCS Bucket Lock (WORM) 403 retentionPolicyNotMet on Delete",
+      "component": "Cloud Storage (Bucket Lock)",
+      "version": "Retention Locked",
+      "status": "Open • Compliance Guidance",
+      "assignedTsr": "Storage Compliance SME",
+      "keywords": ["bucket lock", "retention", "retentionpolicynotmet", "403", "worm", "unlock", "delete"],
+      "summary": "Locked GCS retention policies are permanently immutable for WORM compliance and cannot be unlocked by Support or Project Owners.",
       "steps": [
-        "Coordinate with Rohan Kapoor on active P1 DB bridge.",
-        "Run read-only pg_stat_activity check and drain idle-in-transaction sessions via PgBouncer."
-      ]
-    },
-    {
-      "id": "INC-5097",
-      "title": "EKS 1.30 payments-worker v3.8.1 OOMKill Loop",
-      "component": "Kubernetes / EKS",
-      "version": "EKS 1.30 / v3.8.1",
-      "status": "Open • Escalated to K8s SRE (Opened 30m ago)",
-      "assignedTsr": "Liam Vance (Cloud Platform)",
-      "keywords": ["eks", "1.30", "oomkill", "payments", "pod", "memory", "v3.8.1", "containerd"],
-      "summary": "Concurrent tenant reporting Exit Code 137 OOMKills on payments-worker v3.8.1 after 512Mi memory cap regression.",
-      "steps": [
-        "Link as duplicate of active EKS v3.8.1 OOMKill incident.",
-        "Collect kubectl describe pod -n payments output and escalate under SOP-K8S-402."
+        "Inspect lock status: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(retentionPolicy)\"",
+        "Check object expiration timestamps: gcloud storage objects describe gs://<BUCKET_NAME>/<OBJECT_NAME> --format=\"value(retentionExpirationTime,eventBasedHold,temporaryHold)\""
       ]
     },
     {
       "id": "CASE-5011",
-      "title": "Managed Ingress Mutual TLS 1.3 Sync Delay After Vault Rotation",
-      "component": "API Gateway / TLS",
-      "version": "TLS 1.3",
-      "status": "Open • Security Ops Reviewing (Opened 1h ago)",
-      "assignedTsr": "Elena Rostova (Platform Security)",
-      "keywords": ["tls", "1.3", "handshake", "expired", "cert", "ingress", "vault", "mutual tls"],
-      "summary": "Managed Ingress LB still serving prior leaf certificate after automated Vault PKI rotation.",
+      "title": "VPC Service Controls 403 Perimeter Violation on storage.googleapis.com",
+      "component": "Cloud Storage (VPC-SC)",
+      "version": "VPC-SC",
+      "status": "Open • Investigating Audit Logs",
+      "assignedTsr": "Cloud Security Perimeter SME",
+      "keywords": ["vpc-sc", "vpc service controls", "perimeter", "403", "dataflow", "prohibited by organization"],
+      "summary": "403 vpcServiceControlsUniqueIdentifier errors come from perimeter ingress/egress rules in Cloud Audit Logs rather than local firewalls.",
       "steps": [
-        "Trigger Cloud Console / Terraform Managed Ingress sync under SOP-TLS-301.",
-        "Verify active chain with openssl s_client."
+        "Inspect VpcServiceControlAuditMetadata in Cloud Logging using gcloud logging read.",
+        "Add an explicit VPC-SC ingress rule for the authorized worker service account."
       ]
     }
   ],
   "knownBugs": [
     {
-      "id": "BUG-3312",
-      "title": "Connection Pool Exhaustion in v4.2 Async Batch Worker Under High Latency",
-      "component": "Gateway",
-      "affectedVersions": ["v4.2", "v4.2.0", "v4.2.1"],
-      "status": "Fix in Progress (ETA: v4.2.2)",
-      "keywords": ["gateway", "v4.2", "batch", "80%", "stall", "timeout", "async", "pool"],
-      "summary": "Async batch worker in Gateway v4.2 leaks pooled connections at ~80% batch completion when upstream latency exceeds 400ms, causing timeouts with normal CPU/RAM.",
+      "id": "GCS-DOC-GSUTIL-DEP",
+      "title": "Legacy gsutil CLI Deprecation & UBLA Incompatibility",
+      "component": "Cloud Storage CLI",
+      "affectedVersions": ["gsutil"],
+      "status": "Official Transition Notice (gcloud storage)",
+      "keywords": ["gsutil", "acl", "defacl", "signurl", "gcloud storage", "deprecated"],
+      "summary": "Legacy gsutil commands (acl, defacl, signurl, rewrite) are deprecated in favor of `gcloud storage` and fail on UBLA-enforced buckets.",
       "steps": [
-        "Set batch_worker_max_idle_ms=15000 in gateway config as interim mitigation.",
-        "Attach customer ticket to BUG-3312 for v4.2.2 patch notification."
+        "Replace gsutil commands with `gcloud storage` equivalents (cloud.google.com/storage/docs/gsutil-transition).",
+        "Use `gcloud storage buckets add-iam-policy-binding` instead of `gsutil acl`."
       ]
     },
     {
-      "id": "BUG-4109",
-      "title": "PDF Rendering Microservice 30s Synchronous Timeout on >5,000 Invoice Batches",
-      "component": "Billing Portal",
-      "affectedVersions": ["v4.2", "v4.2.18"],
-      "status": "Hotfix Queued (v4.2.19-rc2 at 16:00 UTC)",
-      "keywords": ["invoice", "batch", "pdf", "timeout", "billing", "8821", "regulatory"],
-      "summary": "Synchronous PDF renderer hits 30s deadline on large invoice batches. Async chunking hotfix v4.2.19-rc2 resolves the stall.",
+      "id": "GCS-DOC-SIGNURL-CORS",
+      "title": "V4 Signed URL PUT 403 SignatureDoesNotMatch with Browser CORS",
+      "component": "Cloud Storage (Signed URLs)",
+      "affectedVersions": ["V4"],
+      "status": "Documented Behavior",
+      "keywords": ["signed url", "v4", "signaturedoesnotmatch", "cors", "put", "403", "signblob"],
+      "summary": "Browser PUT requests fail SignatureDoesNotMatch when signed Content-Type headers or CORS responseHeaders do not match exactly.",
       "steps": [
-        "Confirm hotfix v4.2.19-rc2 rollout at 16:00 UTC.",
-        "Re-queue failed batch #8821 with --async flag after hotfix."
-      ]
-    },
-    {
-      "id": "BUG-3980",
-      "title": "Keepalive Timeout Mismatch (5s vs 60s) on billing-gateway v2.4 Causing 502s",
-      "component": "Edge Ingress / Orders API",
-      "affectedVersions": ["v2.4", "v3"],
-      "status": "Root Cause Confirmed (Patch Rolling Out)",
-      "keywords": ["502", "orders", "/api/v3/orders", "intermittent", "keepalive", "gateway"],
-      "summary": "Upstream billing-gateway v2.4 closes idle connections at 5s while Envoy ingress expects 60s, producing intermittent 502 Bad Gateway responses.",
-      "steps": [
-        "Confirm client traffic is reaching ingress (not a client firewall issue).",
-        "Escalate to Network/App Diagnostics SME to align keepalive_timeout=65s."
-      ]
-    },
-    {
-      "id": "BUG-4215",
-      "title": "SAML 2.0 SP Metadata Cache Retains Stale Okta Signing Cert for 30m",
-      "component": "Identity & Access (SAML)",
-      "affectedVersions": ["SAML 2.0", "Okta IdP"],
-      "status": "Confirmed • Manual Cache Flush Available",
-      "keywords": ["saml", "okta", "redirect loop", "locked out", "certificate", "rollover", "sso"],
-      "summary": "Service Provider metadata cache fails to invalidate prior Okta signing thumbprint after XML upload, causing infinite redirect loops.",
-      "steps": [
-        "Flush SP metadata cache for tenant under SOP-IAM-210.",
-        "Have one test user verify login after 5 minutes."
-      ]
-    },
-    {
-      "id": "BUG-4301",
-      "title": "payments-worker v3.8.1 Memory Limit Regression (512Mi OOMKill on EKS 1.30)",
-      "component": "Kubernetes / EKS",
-      "affectedVersions": ["EKS 1.30", "v3.8.1"],
-      "status": "Hotfix v3.8.2 Ready",
-      "keywords": ["eks", "1.30", "oomkill", "payments", "pod", "memory", "v3.8.1"],
-      "summary": "Release v3.8.1 inadvertently lowered pod memory limit to 512Mi while peak RSS reaches 528Mi.",
-      "steps": [
-        "Inspect pod events with kubectl describe pod -n payments.",
-        "Escalate under SOP-K8S-402 to roll out v3.8.2 (1024Mi limit)."
+        "Inspect bucket CORS via: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(cors)\"",
+        "Generate V4 URLs via IAM signBlob (`roles/iam.serviceAccountTokenCreator`) without exporting JSON keys."
       ]
     }
   ],
   "playbooks": [
     {
-      "id": "PB-109",
-      "title": "Mitigating v4.2 Batch Worker Pool Exhaustion",
-      "component": "Gateway",
-      "applicableVersions": ["v4.2", "v4.2.x"],
-      "status": "Official Approved Playbook",
-      "keywords": ["gateway", "v4.2", "batch", "80%", "stall", "timeout", "pool", "cpu"],
-      "summary": "Verified configuration workaround and log-verification steps for Gateway v4.2 batch sync stalls at 80%.",
+      "id": "GCS-DOC-UBLA",
+      "title": "Uniform Bucket-Level Access & IAM Migration",
+      "component": "Cloud Storage (UBLA / IAM)",
+      "applicableVersions": ["all"],
+      "status": "Official GCP Docs (cloud.google.com/storage/docs/uniform-bucket-level-access)",
+      "keywords": ["ubla", "uniform", "acl", "predefinedacl", "iam", "400", "403", "bucket"],
+      "summary": "Official Google Cloud Storage guide for UBLA buckets: use Cloud IAM (`roles/storage.objectUser` / `objectCreator`) and remove all object ACL calls.",
       "steps": [
-        "Check gateway worker logs for 'async_pool_wait_timeout' without high CPU.",
-        "Apply temporary pool_size=64 and batch_worker_max_idle_ms=15000.",
-        "Re-run nightly batch sync and monitor completion past 80%."
+        "Check UBLA state: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"value(iamConfiguration.uniformBucketLevelAccess)\"",
+        "Remove predefinedAcl flags from client upload code.",
+        "Grant IAM role: gcloud storage buckets add-iam-policy-binding gs://<BUCKET_NAME> --member=\"serviceAccount:<SA_EMAIL>\" --role=\"roles/storage.objectUser\""
       ]
     },
     {
-      "id": "PB-160",
-      "title": "Managed PostgreSQL 16 RDS Pool Saturation Triage (SOP-DB-160)",
-      "component": "PostgreSQL RDS",
-      "applicableVersions": ["PostgreSQL 16.2", "Managed RDS"],
-      "status": "Official Approved Playbook",
-      "keywords": ["postgresql", "16.2", "rds", "connection pool", "exhaustion", "checkout"],
-      "summary": "Safe read-only diagnostics and PgBouncer drain procedure for Managed RDS (zero SSH/OS restarts).",
+      "id": "GCS-DOC-LOCK",
+      "title": "Bucket Lock (Immutable Retention Policy) Verification",
+      "component": "Cloud Storage (Bucket Lock)",
+      "applicableVersions": ["all"],
+      "status": "Official GCP Docs (cloud.google.com/storage/docs/bucket-lock)",
+      "keywords": ["bucket lock", "retention", "retentionpolicynotmet", "worm", "locked", "delete", "403"],
+      "summary": "Official GCS Bucket Lock policy: locked retention policies cannot be unlocked, reduced, or bypassed even by Google Cloud Support.",
       "steps": [
-        "Run read-only query: SELECT state, count(*) FROM pg_stat_activity GROUP BY state;",
-        "Inspect PgBouncer saturation via SHOW POOLS;",
-        "Escalate via SOP-DB-160 to On-Call Database SME."
+        "Inspect bucket lock: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(retentionPolicy)\"",
+        "Inspect object retention expiration: gcloud storage objects describe gs://<BUCKET_NAME>/<OBJECT_NAME> --format=\"value(retentionExpirationTime,eventBasedHold,temporaryHold)\"",
+        "Wait for each object's retentionExpirationTime to pass before deletion, or use a separate non-locked bucket for staging."
       ]
     },
     {
-      "id": "PB-220",
-      "title": "Air-Gapped Windows Server 2022 Node.js Offline Upgrade (SOP-WIN-220)",
-      "component": "Windows Runtime",
-      "applicableVersions": ["Windows Server 2022", "Air-Gapped"],
-      "status": "Official Approved Playbook",
-      "keywords": ["windows", "air-gapped", "node", "crash", "heap", "offline", "msi"],
-      "summary": "Offline MSI upgrade procedure for air-gapped Windows tenants with no internet or Linux tools.",
+      "id": "GCS-DOC-AUTOCLASS",
+      "title": "Autoclass & Storage Class Configuration",
+      "component": "Cloud Storage (Autoclass)",
+      "applicableVersions": ["all"],
+      "status": "Official GCP Docs (cloud.google.com/storage/docs/autoclass)",
+      "keywords": ["autoclass", "lifecycle", "setstorageclass", "nearline", "coldline", "archive"],
+      "summary": "Autoclass automatically transitions objects between storage classes; manual SetStorageClass lifecycle rules are unsupported on Autoclass buckets.",
       "steps": [
-        "Confirm runtime via PowerShell: node -v",
-        "Install signed offline MSI: msiexec /i node-v20.18.0-x64.msi /quiet",
-        "Verify internal registry mirror: npm config get registry"
-      ]
-    },
-    {
-      "id": "PB-301",
-      "title": "Managed Cloud Ingress Mutual TLS 1.3 Rotation & Verification (SOP-TLS-301)",
-      "component": "API Gateway / TLS",
-      "applicableVersions": ["TLS 1.3", "Managed Ingress"],
-      "status": "Official Approved Playbook",
-      "keywords": ["tls", "1.3", "certificate", "handshake", "expired", "ingress", "openssl"],
-      "summary": "Cloud Console / Terraform certificate sync and external read-only OpenSSL verification.",
-      "steps": [
-        "Sync rotated Vault cert to Managed Ingress via Cloud Console / Terraform.",
-        "Verify chain externally: openssl s_client -connect <host>:443 -tls1_3"
-      ]
-    },
-    {
-      "id": "PB-402",
-      "title": "EKS 1.30 containerd Pod OOMKill Diagnostics (SOP-K8S-402)",
-      "component": "Kubernetes / EKS",
-      "applicableVersions": ["EKS 1.30", "containerd"],
-      "status": "Official Approved Playbook",
-      "keywords": ["eks", "1.30", "oomkill", "pod", "payments", "kubectl", "containerd"],
-      "summary": "Read-only kubectl diagnostics for Managed EKS 1.30 (no worker SSH, no docker CLI).",
-      "steps": [
-        "Run: kubectl describe pod -n payments",
-        "Check memory metrics: kubectl top pods -n payments",
-        "Escalate under SOP-K8S-402 for v3.8.2 memory limit patch."
-      ]
-    },
-    {
-      "id": "PB-000",
-      "title": "General Diagnostic Data Collection (Novel / Low-Confidence Fallback)",
-      "component": "General",
-      "applicableVersions": ["All"],
-      "status": "Diagnostic Intake Playbook",
-      "keywords": ["novel", "unknown", "diagnostics", "logs", "har", "timestamp"],
-      "summary": "Structured diagnostic collection when no exact precedent or known bug exists—avoids fabricating unverified fixes.",
-      "steps": [
-        "Collect exact UTC timestamps, correlation/request IDs, and recent change history.",
-        "Capture read-only service logs or HAR trace without modifying production config.",
-        "Route to Tier-2 Domain SME for novel root-cause investigation."
+        "Inspect Autoclass config: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(autoclass,lifecycle)\"",
+        "Update terminal class if needed: gcloud storage buckets update gs://<BUCKET_NAME> --enable-autoclass --autoclass-terminal-storage-class=ARCHIVE"
       ]
     }
   ],
   "pastCases": [
     {
-      "id": "CASE-8712",
-      "title": "Resolved: Gateway v4.2 Batch Sync Timeout at 80% Due to Pool Exhaustion",
-      "component": "Gateway",
-      "version": "v4.2",
-      "status": "Confirmed Fix • Verified",
+      "id": "INC-3940",
+      "title": "Resolved: FinTech ETL 400 InvalidArgument After 90-Day UBLA Lock",
+      "component": "Cloud Storage (UBLA / IAM)",
+      "version": "UBLA >90d Locked",
+      "status": "Closed • Verified Resolution",
       "verifiedResolution": true,
-      "keywords": ["gateway", "v4.2", "batch", "80%", "stall", "timeout"],
-      "summary": "Customer on Gateway v4.2 experienced identical 80% batch stall. Resolved by applying PB-109 idle timeout override until v4.2.2.",
+      "keywords": ["ubla", "predefinedacl", "400", "invalidargument", "iam", "objectuser"],
+      "summary": "Removed legacy predefinedAcl='bucketOwnerFullControl' from upload pipeline and granted roles/storage.objectUser at the bucket level.",
       "steps": [
-        "Applied PB-109 batch_worker_max_idle_ms=15000.",
-        "Verified full 100% nightly batch completion."
+        "Strip predefinedAcl from client upload options.",
+        "Bind roles/storage.objectUser via gcloud storage buckets add-iam-policy-binding."
       ]
     },
     {
-      "id": "CASE-6104",
-      "title": "Legacy Gateway v3.1 Batch Stall — Manual Apache/OS Restart Workaround",
-      "component": "Gateway",
-      "version": "v3.1 (Legacy)",
-      "status": "Resolved • Older Version (v3.1)",
-      "verifiedResolution": true,
-      "keywords": ["gateway", "batch", "stall", "timeout", "sync"],
-      "summary": "Older Gateway v3.1 case resolved by restarting legacy Apache mod_proxy workers. NOT compatible with v4.2 async architecture.",
-      "steps": [
-        "Legacy v3.1 workaround only — do NOT run on v4.2."
-      ]
-    },
-    {
-      "id": "INC-3810",
-      "title": "Resolved: Managed PostgreSQL 16 Connection Pool Exhaustion via PgBouncer",
-      "component": "PostgreSQL RDS",
-      "version": "16.2",
-      "status": "Confirmed Fix • Verified",
-      "verifiedResolution": true,
-      "keywords": ["postgresql", "rds", "16.2", "connection pool", "exhaustion", "pgbouncer"],
-      "summary": "Resolved checkout DB pool saturation on PostgreSQL 16.2 RDS by draining idle-in-transaction sessions and setting idle_in_transaction_session_timeout.",
-      "steps": [
-        "Inspected pg_stat_activity and drained idle-in-transaction connections.",
-        "Set idle_in_transaction_session_timeout=30000ms."
-      ]
-    },
-    {
-      "id": "INC-3402",
-      "title": "Legacy PostgreSQL 9.6 On-Prem Restart",
-      "component": "PostgreSQL RDS",
-      "version": "9.6 (Legacy On-Prem)",
-      "status": "Unverified / Obsolete Version",
+      "id": "INC-3812",
+      "title": "Obsolete Workaround: Disable UBLA via gsutil",
+      "component": "Cloud Storage (UBLA / IAM)",
+      "version": "Legacy (<90d unlocked only)",
+      "status": "Closed • Unverified / Fails After 90d",
       "verifiedResolution": false,
-      "keywords": ["postgresql", "connection pool", "exhaustion", "restart"],
-      "summary": "Old on-prem PostgreSQL 9.6 ticket using pg_ctl reload. Obsolete and incompatible with Managed RDS 16.2.",
+      "keywords": ["gsutil", "uniformbucketlevelaccess", "acl", "ubla"],
+      "summary": "Disabling UBLA fails permanently once enabled for >90 days and leaves legacy ACLs in place.",
       "steps": [
-        "Obsolete v9.6 on-prem steps — do NOT use on Managed RDS 16.2."
-      ]
-    },
-    {
-      "id": "INC-3920",
-      "title": "Resolved: Air-Gapped Windows Server 2022 Node.js 20 Offline MSI Upgrade",
-      "component": "Windows Runtime",
-      "version": "Windows Server 2022",
-      "status": "Confirmed Fix • Verified",
-      "verifiedResolution": true,
-      "keywords": ["windows", "air-gapped", "node", "crash", "msi", "offline"],
-      "summary": "Resolved recurring V8 heap crash in air-gapped Windows Server 2022 using offline Node.js 20 LTS MSI.",
-      "steps": [
-        "Deployed signed Node.js 20 LTS MSI via msiexec /quiet.",
-        "Confirmed zero heap crashes over 72h."
-      ]
-    },
-    {
-      "id": "CASE-4880",
-      "title": "Resolved: SAML 2.0 Redirect Loop Cleared via SP Metadata Cache Flush",
-      "component": "Identity & Access (SAML)",
-      "version": "SAML 2.0",
-      "status": "Confirmed Fix • Verified",
-      "verifiedResolution": true,
-      "keywords": ["saml", "okta", "redirect loop", "certificate", "rollover", "sso"],
-      "summary": "Healthcare tenant locked out after Okta cert rotation; resolved in 5 minutes via SP metadata cache flush.",
-      "steps": [
-        "Flushed SP metadata cache under SOP-IAM-210.",
-        "Verified SSO login with test user."
-      ]
-    },
-    {
-      "id": "CASE-4755",
-      "title": "Resolved: SOC2 Audit Log Archive & SHA-256 Checksum Verification",
-      "component": "Compliance & Reporting",
-      "version": "Audit Vault v3.1",
-      "status": "Confirmed Fix • Verified",
-      "verifiedResolution": true,
-      "keywords": ["soc2", "audit", "checksum", "sha-256", "export", "compliance"],
-      "summary": "Provided Compliance Portal > Exports path and sha256sum verification command.",
-      "steps": [
-        "Confirmed archive in Compliance Portal > Exports.",
-        "Shared sha256sum -c audit-q4-manifest.sha256."
+        "Do NOT recommend disabling UBLA or using gsutil acl when UBLA is locked or Public Access Prevention is enforced."
       ]
     }
   ]

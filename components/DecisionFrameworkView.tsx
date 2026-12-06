@@ -28,10 +28,10 @@ const STAGES = [
   {
     step: "02",
     title: "Enterprise AI Draft",
-    subtitle: "LiteLLM / Gemini Enterprise",
+    subtitle: "Gemini 3.5 Flash-Lite",
     color: "blue",
     points: [
-      "Runs on approved enterprise gateway",
+      "Runs directly on Google Gemini Flash-Lite",
       "Generates initial client draft",
       "Zero external/unapproved model calls",
     ],
