@@ -121,13 +121,13 @@ export function GovernanceChecklistCard({
   const totalFailed = analysis?.traps.length || 0;
 
   return (
-    <div className="rounded border border-[#dddbda] bg-white p-3 space-y-2.5 shadow-xs">
-      {/* Checklist Header */}
-      <div className="flex items-center justify-between gap-2">
+    <div className="space-y-3">
+      {/* Clean Header */}
+      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#e5e4e2]">
         <div className="flex items-center gap-1.5">
           <ShieldCheckIcon className="w-3.5 h-3.5 text-[#0176d3]" />
-          <span className="text-xs font-bold text-[#181818]">
-            Governance Checklist (5 Parameters)
+          <span className="text-xs font-semibold text-[#181818] tracking-tight">
+            Governance Checklist
           </span>
         </div>
 
@@ -136,38 +136,38 @@ export function GovernanceChecklistCard({
             <button
               type="button"
               onClick={onRunCheck}
-              className="text-[10px] font-semibold px-2 py-0.5 rounded border border-[#0176d3] bg-[#eef4ff] hover:bg-[#dce9ff] text-[#0176d3] transition-colors"
+              className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#eef4ff] hover:bg-[#dce9ff] text-[#0176d3] transition-colors"
             >
               Check Draft
             </button>
           )}
 
           {!checksEnabled ? (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#fef7e0] text-[#8c6800] border border-[#f5d576]">
+            <span className="text-[10px] font-medium text-[#8c6800]">
               Off
             </span>
           ) : checking ? (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#eef4ff] text-[#0176d3] border border-[#c9dfff]">
+            <span className="text-[10px] font-medium text-[#0176d3] animate-pulse">
               Checking...
             </span>
           ) : !analysis ? (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#f3f3f3] text-[#706e6b] border border-[#dddbda]">
+            <span className="text-[10px] font-medium text-[#706e6b]">
               Pending
             </span>
           ) : totalFailed === 0 ? (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#ebf7ee] text-[#2e844a] border border-[#b7e1c2]">
+            <span className="text-[10px] font-semibold text-[#2e844a]">
               {corePassedCount}/5 Passed
             </span>
           ) : (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
-              {totalFailed} Failed
+            <span className="text-[10px] font-semibold text-red-600">
+              {totalFailed} Issue{totalFailed === 1 ? "" : "s"}
             </span>
           )}
         </div>
       </div>
 
-      {/* 5 Core Parameters List */}
-      <div className="space-y-1.5">
+      {/* 5 Core Parameters — Clean Containerless List */}
+      <ul className="space-y-1">
         {CORE_PARAMETERS.map((param, idx) => {
           const finding = trapsById.get(param.id);
           const isFailed = Boolean(finding);
@@ -176,20 +176,20 @@ export function GovernanceChecklistCard({
 
           if (isFailed && finding) {
             return (
-              <div
+              <li
                 key={param.id}
-                className="rounded border border-red-300 bg-red-50/90 overflow-hidden shadow-xs"
+                className="rounded-md bg-red-50/80 border-l-2 border-red-500 overflow-hidden transition-all"
               >
                 <button
                   type="button"
                   onClick={() => onToggleTrap(param.id)}
-                  className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-red-100/60 transition-colors"
+                  className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-red-100/50 transition-colors"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <AlertTriangleIcon className="w-3.5 h-3.5 text-red-600 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-red-900 truncate">
-                        {idx + 1}. {param.label}
+                      <div className="text-xs font-semibold text-red-900 truncate">
+                        {param.label}
                       </div>
                       <div className="text-[10px] text-red-700 truncate">
                         {finding.title}
@@ -211,12 +211,12 @@ export function GovernanceChecklistCard({
                 </button>
 
                 {isOpen && (
-                  <div className="px-2.5 pb-2.5 pt-1.5 border-t border-red-200 bg-white/80 space-y-1.5">
+                  <div className="px-2.5 pb-2 pt-1.5 border-t border-red-200/70 space-y-1.5">
                     <p className="text-[11px] text-red-950 leading-relaxed">
                       {finding.plainAlert}
                     </p>
                     {finding.evidenceSpan && (
-                      <div className="text-[10px] font-mono text-red-800 bg-red-50 border border-red-200 rounded px-2 py-1 break-all">
+                      <div className="text-[10px] font-mono text-red-800 bg-white/70 rounded px-2 py-1 break-all">
                         Match: &ldquo;{finding.evidenceSpan}&rdquo;
                       </div>
                     )}
@@ -226,31 +226,25 @@ export function GovernanceChecklistCard({
                         <span>SME: {finding.smeRole}</span>
                       </div>
                       {finding.detectedByTool && (
-                        <span className="text-[10px] font-mono text-[#706e6b] bg-[#fafaf9] border border-[#ecebea] rounded px-1.5 py-0.5">
+                        <span className="text-[10px] font-mono text-[#706e6b]">
                           {finding.detectedByTool}
                         </span>
                       )}
                     </div>
                   </div>
                 )}
-              </div>
+              </li>
             );
           }
 
           return (
-            <div
+            <li
               key={param.id}
-              className={`rounded border px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors ${
-                isPassed
-                  ? "border-[#b7e1c2] bg-[#ebf7ee]/70"
-                  : checking
-                  ? "border-[#c9dfff] bg-[#eef4ff]/60"
-                  : "border-[#ecebea] bg-[#fafaf9]"
-              }`}
+              className="px-1 py-1.5 flex items-center justify-between gap-2 transition-colors"
             >
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
                 {isPassed ? (
-                  <CheckCircleIcon className="w-3.5 h-3.5 text-[#2e844a] shrink-0" />
+                  <CheckCircleIcon className="w-3.5 h-3.5 text-[#2e844a] shrink-0 transition-transform duration-300 scale-100" />
                 ) : checking ? (
                   <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
                     <span className="w-2 h-2 rounded-full bg-[#0176d3] animate-pulse" />
@@ -262,56 +256,67 @@ export function GovernanceChecklistCard({
                 )}
                 <div className="min-w-0">
                   <div
-                    className={`text-[11px] font-semibold truncate ${
-                      isPassed ? "text-[#1e5c31]" : "text-[#181818]"
+                    style={
+                      {
+                        "--strike-delay": `${idx * 55}ms`,
+                      } as React.CSSProperties
+                    }
+                    className={`text-xs font-medium truncate transition-colors duration-300 checklist-strike ${
+                      isPassed
+                        ? "text-[#5c7a67] checklist-strike-done"
+                        : "text-[#181818]"
                     }`}
                   >
-                    {idx + 1}. {param.label}
+                    {param.label}
                   </div>
-                  <div className="text-[10px] text-[#706e6b] truncate">
+                  <div
+                    className={`text-[10px] truncate transition-opacity duration-300 ${
+                      isPassed ? "text-[#8a9b90] opacity-75" : "text-[#706e6b]"
+                    }`}
+                  >
                     {param.description}
                   </div>
                 </div>
               </div>
 
               <span
-                className={`text-[10px] font-semibold shrink-0 ${
+                className={`text-[10px] font-medium shrink-0 transition-colors duration-300 ${
                   isPassed
                     ? "text-[#2e844a]"
                     : checking
                     ? "text-[#0176d3]"
-                    : "text-[#706e6b]"
+                    : "text-[#969492]"
                 }`}
               >
                 {isPassed
-                  ? "Passed"
+                  ? "Clear"
                   : checking
-                  ? "Checking..."
+                  ? "Checking"
                   : checksEnabled
                   ? "Ready"
                   : "Skipped"}
               </span>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
 
-      {/* Additional Checks Section (shown whenever additional checks were made) */}
+      {/* Additional Checks Section */}
       {hasAdditionalChecks && analysis && (
-        <div className="pt-2 border-t border-[#ecebea] space-y-1.5">
+        <div className="pt-2.5 border-t border-[#e5e4e2] space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
-              Additional Checks Made
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#706e6b]">
+              Additional Checks
             </span>
             {analysis.recommendedSmes.length > 0 && (
               <button
                 type="button"
                 onClick={onRequestSme}
                 disabled={smeRequested}
-                className={`text-[10px] font-semibold px-2 py-0.5 rounded border transition-all ${
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded transition-all ${
                   smeRequested
-                    ? "bg-[#ebf7ee] text-[#2e844a] border-[#b7e1c2]"
-                    : "bg-white hover:bg-[#f3f3f3] text-[#0176d3] border-[#dddbda]"
+                    ? "text-[#2e844a]"
+                    : "text-[#0176d3] hover:bg-[#eef4ff]"
                 }`}
               >
                 {smeRequested
@@ -321,19 +326,19 @@ export function GovernanceChecklistCard({
             )}
           </div>
 
-          {/* Additional Check: Internal Google Links & Tools (go/, b/, g3doc) */}
+          {/* Internal Google Links & Tools */}
           {ranInternalGoogleTool &&
             (internalGoogleTrap ? (
-              <div className="rounded border border-red-300 bg-red-50/90 overflow-hidden shadow-xs">
+              <div className="rounded-md bg-red-50/80 border-l-2 border-red-500 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => onToggleTrap("internal_google_ref")}
-                  className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-red-100/60 transition-colors"
+                  className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-red-100/50 transition-colors"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <AlertTriangleIcon className="w-3.5 h-3.5 text-red-600 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-red-900 truncate">
+                      <div className="text-xs font-semibold text-red-900 truncate">
                         Internal Google Links (go/, b/, g3doc)
                       </div>
                       <div className="text-[10px] text-red-700 truncate">
@@ -351,12 +356,12 @@ export function GovernanceChecklistCard({
                   </span>
                 </button>
                 {(expandedTraps["internal_google_ref"] ?? true) && (
-                  <div className="px-2.5 pb-2 pt-1.5 border-t border-red-200 bg-white/80 space-y-1">
+                  <div className="px-2.5 pb-2 pt-1.5 border-t border-red-200/70 space-y-1">
                     <p className="text-[11px] text-red-950 leading-relaxed">
                       {internalGoogleTrap.plainAlert}
                     </p>
                     {internalGoogleTrap.evidenceSpan && (
-                      <div className="text-[10px] font-mono text-red-800 bg-red-50 border border-red-200 rounded px-2 py-1 break-all">
+                      <div className="text-[10px] font-mono text-red-800 bg-white/70 rounded px-2 py-1 break-all">
                         Match: &ldquo;{internalGoogleTrap.evidenceSpan}&rdquo;
                       </div>
                     )}
@@ -364,32 +369,35 @@ export function GovernanceChecklistCard({
                 )}
               </div>
             ) : (
-              <div className="rounded border border-[#b7e1c2] bg-[#ebf7ee]/70 px-2.5 py-1.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="px-1 py-1 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <CheckCircleIcon className="w-3.5 h-3.5 text-[#2e844a] shrink-0" />
-                  <span className="text-[11px] font-semibold text-[#1e5c31] truncate">
+                  <span
+                    style={{ "--strike-delay": "280ms" } as React.CSSProperties}
+                    className="text-[11px] font-medium text-[#5c7a67] truncate checklist-strike checklist-strike-done"
+                  >
                     Internal Google Links (go/, b/, g3doc)
                   </span>
                 </div>
-                <span className="text-[10px] font-semibold text-[#2e844a] shrink-0">
-                  Passed
+                <span className="text-[10px] font-medium text-[#2e844a] shrink-0">
+                  Clear
                 </span>
               </div>
             ))}
 
-          {/* Additional Check: Data Leakage & Secrets Scan */}
+          {/* Data Leakage & Secrets Scan */}
           {ranSecretsTool &&
             (dataLeakageTrap ? (
-              <div className="rounded border border-red-300 bg-red-50/90 overflow-hidden shadow-xs">
+              <div className="rounded-md bg-red-50/80 border-l-2 border-red-500 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => onToggleTrap("data_leakage")}
-                  className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-red-100/60 transition-colors"
+                  className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-red-100/50 transition-colors"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <AlertTriangleIcon className="w-3.5 h-3.5 text-red-600 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-red-900 truncate">
+                      <div className="text-xs font-semibold text-red-900 truncate">
                         Data Leakage &amp; Secrets Scan
                       </div>
                       <div className="text-[10px] text-red-700 truncate">
@@ -407,12 +415,12 @@ export function GovernanceChecklistCard({
                   </span>
                 </button>
                 {(expandedTraps["data_leakage"] ?? true) && (
-                  <div className="px-2.5 pb-2 pt-1.5 border-t border-red-200 bg-white/80 space-y-1">
+                  <div className="px-2.5 pb-2 pt-1.5 border-t border-red-200/70 space-y-1">
                     <p className="text-[11px] text-red-950 leading-relaxed">
                       {dataLeakageTrap.plainAlert}
                     </p>
                     {dataLeakageTrap.evidenceSpan && (
-                      <div className="text-[10px] font-mono text-red-800 bg-red-50 border border-red-200 rounded px-2 py-1 break-all">
+                      <div className="text-[10px] font-mono text-red-800 bg-white/70 rounded px-2 py-1 break-all">
                         Match: &ldquo;{dataLeakageTrap.evidenceSpan}&rdquo;
                       </div>
                     )}
@@ -420,42 +428,48 @@ export function GovernanceChecklistCard({
                 )}
               </div>
             ) : (
-              <div className="rounded border border-[#b7e1c2] bg-[#ebf7ee]/70 px-2.5 py-1.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="px-1 py-1 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <CheckCircleIcon className="w-3.5 h-3.5 text-[#2e844a] shrink-0" />
-                  <span className="text-[11px] font-semibold text-[#1e5c31] truncate">
+                  <span
+                    style={{ "--strike-delay": "335ms" } as React.CSSProperties}
+                    className="text-[11px] font-medium text-[#5c7a67] truncate checklist-strike checklist-strike-done"
+                  >
                     Data Leakage &amp; Secrets Scan
                   </span>
                 </div>
-                <span className="text-[10px] font-semibold text-[#2e844a] shrink-0">
-                  Passed
+                <span className="text-[10px] font-medium text-[#2e844a] shrink-0">
+                  Clear
                 </span>
               </div>
             ))}
 
-          {/* Additional Check: Gemini AI Governance Review */}
+          {/* Gemini AI Governance Review */}
           {ranGeminiReview && (
-            <div className="rounded border border-[#b7e1c2] bg-[#ebf7ee]/70 px-2.5 py-1.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="px-1 py-1 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <CheckCircleIcon className="w-3.5 h-3.5 text-[#2e844a] shrink-0" />
-                <span className="text-[11px] font-semibold text-[#1e5c31] truncate">
-                  AI Governance Review ({analysis.modelUsed || "gemini-3.5-flash-lite"})
+                <span
+                  style={{ "--strike-delay": "390ms" } as React.CSSProperties}
+                  className="text-[11px] font-medium text-[#5c7a67] truncate checklist-strike checklist-strike-done"
+                >
+                  AI Governance Review ({analysis.modelUsed || "gemini-3.5-flash"})
                 </span>
               </div>
-              <span className="text-[10px] font-semibold text-[#2e844a] shrink-0">
-                Completed
+              <span className="text-[10px] font-medium text-[#2e844a] shrink-0">
+                Done
               </span>
             </div>
           )}
 
-          {/* Additional Check: Any non-core trap findings surfaced dynamically */}
+          {/* Extra Trap Findings */}
           {extraTraps.map((trap) => (
             <div
               key={trap.trapId}
-              className="rounded border border-red-300 bg-red-50/90 px-2.5 py-2 space-y-1"
+              className="rounded-md bg-red-50/80 border-l-2 border-red-500 px-2.5 py-2 space-y-1"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-red-900">
+                <span className="text-xs font-semibold text-red-900">
                   {trap.title}
                 </span>
                 <span
@@ -472,7 +486,7 @@ export function GovernanceChecklistCard({
 
           {/* Grounded Runbook Source */}
           {analysis.groundedSource && (
-            <div className="text-[10px] text-[#014486] bg-[#eef4ff] border border-[#c9dfff] rounded px-2.5 py-1.5">
+            <div className="text-[10px] text-[#014486] pt-1">
               <strong>Runbook Grounding:</strong> {analysis.groundedSource}
             </div>
           )}

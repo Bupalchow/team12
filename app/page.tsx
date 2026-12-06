@@ -138,13 +138,13 @@ export default function HomePage() {
   const cesScoreRef = useRef<Record<string, number>>({});
   const refreshCesRef = useRef<
     | ((
-        sc: Scenario,
-        msgs: ChatMessage[],
-        latestSender: "customer" | "tsr",
-        latestMessage: string,
-        trapsDetected?: TrapFinding[],
-        wasVerified?: boolean
-      ) => Promise<void>)
+      sc: Scenario,
+      msgs: ChatMessage[],
+      latestSender: "customer" | "tsr",
+      latestMessage: string,
+      trapsDetected?: TrapFinding[],
+      wasVerified?: boolean
+    ) => Promise<void>)
     | null
   >(null);
   const currentMessages = messagesByTicket[activeScenario.id] || [];
@@ -303,7 +303,7 @@ export default function HomePage() {
               !existing ||
               existing.length !== incoming.length ||
               existing[existing.length - 1]?.id !==
-                incoming[incoming.length - 1]?.id
+              incoming[incoming.length - 1]?.id
             ) {
               next[c.id] = incoming;
               changed = true;
@@ -385,7 +385,7 @@ export default function HomePage() {
           setPrecedentsByTicket((prev) => ({ ...prev, [sc.id]: data }));
         }
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         setLoadingPrecedents(false);
       });
@@ -479,12 +479,12 @@ export default function HomePage() {
           timestamp: nowTime(),
           ...(newCaseChannel === "email"
             ? {
-                fromEmail: `${custName
-                  .toLowerCase()
-                  .replace(/\s+/g, ".")}@enterprise.com`,
-                toEmail: "support@guardian-service.com",
-                subject: newCaseTitle.trim(),
-              }
+              fromEmail: `${custName
+                .toLowerCase()
+                .replace(/\s+/g, ".")}@enterprise.com`,
+              toEmail: "support@guardian-service.com",
+              subject: newCaseTitle.trim(),
+            }
             : {}),
         },
       ],
@@ -621,11 +621,11 @@ export default function HomePage() {
           timestamp: nowTime(),
           ...(scenario.channel === "email"
             ? {
-                fromEmail: scenario.customerEmail,
-                toEmail: "support@guardian-service.com",
-                cc: scenario.emailCc,
-                subject: emailSubject || scenario.emailSubject || scenario.title,
-              }
+              fromEmail: scenario.customerEmail,
+              toEmail: "support@guardian-service.com",
+              cc: scenario.emailCc,
+              subject: emailSubject || scenario.emailSubject || scenario.title,
+            }
             : {}),
         };
         const updatedWithCust = [...updatedMsgs, custMsg];
@@ -666,11 +666,11 @@ export default function HomePage() {
       aiTag: insertedReply ? "AI Assisted" : undefined,
       ...(scenario.channel === "email"
         ? {
-            fromEmail: "support@guardian-service.com",
-            toEmail: emailTo.trim() || scenario.customerEmail,
-            cc: emailCc.trim() || undefined,
-            subject: emailSubject.trim() || scenario.emailSubject || scenario.title,
-          }
+          fromEmail: "support@guardian-service.com",
+          toEmail: emailTo.trim() || scenario.customerEmail,
+          cc: emailCc.trim() || undefined,
+          subject: emailSubject.trim() || scenario.emailSubject || scenario.title,
+        }
         : {}),
     };
 
@@ -690,14 +690,14 @@ export default function HomePage() {
     const sentEval = wasClean
       ? null
       : analyzeWithTrapEngine({
-          scenarioId: ticketId,
-          ticketThread: buildThreadText(currentMessages),
-          agentPrompt: optionalNote.trim(),
-          draft: textToSend,
-          environmentConstraints: scenario.environmentConstraints,
-          clientSentiment: scenario.clientSentiment,
-          priority: scenario.priority,
-        });
+        scenarioId: ticketId,
+        ticketThread: buildThreadText(currentMessages),
+        agentPrompt: optionalNote.trim(),
+        draft: textToSend,
+        environmentConstraints: scenario.environmentConstraints,
+        clientSentiment: scenario.clientSentiment,
+        priority: scenario.priority,
+      });
     if (sentEval) {
       setLastAnalysisByTicket((prev) => ({ ...prev, [ticketId]: sentEval }));
     }
@@ -738,14 +738,14 @@ export default function HomePage() {
           aiTag: tsrMsg.aiTag,
           ...(scenario.channel === "email"
             ? {
-                fromEmail: tsrMsg.fromEmail,
-                toEmail: tsrMsg.toEmail,
-                cc: tsrMsg.cc,
-                subject: tsrMsg.subject,
-              }
+              fromEmail: tsrMsg.fromEmail,
+              toEmail: tsrMsg.toEmail,
+              cc: tsrMsg.cc,
+              subject: tsrMsg.subject,
+            }
             : {}),
         }),
-      }).catch(() => {});
+      }).catch(() => { });
       return;
     }
 
@@ -807,7 +807,7 @@ export default function HomePage() {
             shielded: true,
             aiTag: "AI • Auto-Intake",
           }),
-        }).catch(() => {});
+        }).catch(() => { });
       } else {
         // 2. Customer replies with details (with typing indicator)
         setSimulatingClient(true);
@@ -915,13 +915,13 @@ export default function HomePage() {
         result.source === "gemini" && result.shieldedDraft
           ? result.shieldedDraft
           : applyAllShields(textToCheck, result.traps, {
-              ticketThread: buildThreadText(currentMessages),
-              agentPrompt: optionalNote.trim(),
-              draft: textToCheck,
-              environmentConstraints: activeScenario.environmentConstraints,
-              clientSentiment: activeScenario.clientSentiment,
-              priority: activeScenario.priority,
-            })
+            ticketThread: buildThreadText(currentMessages),
+            agentPrompt: optionalNote.trim(),
+            draft: textToCheck,
+            environmentConstraints: activeScenario.environmentConstraints,
+            clientSentiment: activeScenario.clientSentiment,
+            priority: activeScenario.priority,
+          })
       );
       setReviewWarning(
         `Paused send: ${result.traps.length} issue(s) found (${result.traps
@@ -1013,20 +1013,18 @@ export default function HomePage() {
           <div className="shrink-0 px-6 bg-[#fafaf9] border-b border-[#e5e5e5] flex items-center gap-1">
             <button
               onClick={() => setActiveTab("chat")}
-              className={`px-4 py-2.5 text-xs font-semibold flex items-center gap-2 border-b-2 transition-colors ${
-                activeTab === "chat"
-                  ? "border-[#0176d3] text-[#0176d3] bg-white"
-                  : "border-transparent text-[#706e6b] hover:text-[#181818]"
-              }`}
+              className={`px-4 py-2.5 text-xs font-semibold flex items-center gap-2 border-b-2 transition-colors ${activeTab === "chat"
+                ? "border-[#0176d3] text-[#0176d3] bg-white"
+                : "border-transparent text-[#706e6b] hover:text-[#181818]"
+                }`}
             >
               <MessageSquareIcon className="w-3.5 h-3.5" />
               <span>Web / Chat Cases</span>
               <span
-                className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                  activeTab === "chat"
-                    ? "bg-[#eef4ff] text-[#0176d3]"
-                    : "bg-[#ecebea] text-[#444444]"
-                }`}
+                className={`text-[10px] px-1.5 py-0.5 rounded-full ${activeTab === "chat"
+                  ? "bg-[#eef4ff] text-[#0176d3]"
+                  : "bg-[#ecebea] text-[#444444]"
+                  }`}
               >
                 {chatScenarios.length}
               </span>
@@ -1034,20 +1032,18 @@ export default function HomePage() {
 
             <button
               onClick={() => setActiveTab("email")}
-              className={`px-4 py-2.5 text-xs font-semibold flex items-center gap-2 border-b-2 transition-colors ${
-                activeTab === "email"
-                  ? "border-[#0176d3] text-[#0176d3] bg-white"
-                  : "border-transparent text-[#706e6b] hover:text-[#181818]"
-              }`}
+              className={`px-4 py-2.5 text-xs font-semibold flex items-center gap-2 border-b-2 transition-colors ${activeTab === "email"
+                ? "border-[#0176d3] text-[#0176d3] bg-white"
+                : "border-transparent text-[#706e6b] hover:text-[#181818]"
+                }`}
             >
               <MailIcon className="w-3.5 h-3.5" />
               <span>Email Cases</span>
               <span
-                className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                  activeTab === "email"
-                    ? "bg-[#eef4ff] text-[#0176d3]"
-                    : "bg-[#ecebea] text-[#444444]"
-                }`}
+                className={`text-[10px] px-1.5 py-0.5 rounded-full ${activeTab === "email"
+                  ? "bg-[#eef4ff] text-[#0176d3]"
+                  : "bg-[#ecebea] text-[#444444]"
+                  }`}
               >
                 {emailScenarios.length}
               </span>
@@ -1075,22 +1071,20 @@ export default function HomePage() {
                   <button
                     type="button"
                     onClick={() => setNewCaseChannel("chat")}
-                    className={`px-2 py-0.5 rounded border font-semibold ${
-                      newCaseChannel === "chat"
-                        ? "bg-[#eef4ff] border-[#0176d3] text-[#0176d3]"
-                        : "bg-white border-[#dddbda] text-[#444444]"
-                    }`}
+                    className={`px-2 py-0.5 rounded border font-semibold ${newCaseChannel === "chat"
+                      ? "bg-[#eef4ff] border-[#0176d3] text-[#0176d3]"
+                      : "bg-white border-[#dddbda] text-[#444444]"
+                      }`}
                   >
                     Chat
                   </button>
                   <button
                     type="button"
                     onClick={() => setNewCaseChannel("email")}
-                    className={`px-2 py-0.5 rounded border font-semibold ${
-                      newCaseChannel === "email"
-                        ? "bg-[#eef4ff] border-[#0176d3] text-[#0176d3]"
-                        : "bg-white border-[#dddbda] text-[#444444]"
-                    }`}
+                    className={`px-2 py-0.5 rounded border font-semibold ${newCaseChannel === "email"
+                      ? "bg-[#eef4ff] border-[#0176d3] text-[#0176d3]"
+                      : "bg-white border-[#dddbda] text-[#444444]"
+                      }`}
                   >
                     Email
                   </button>
@@ -1171,9 +1165,8 @@ export default function HomePage() {
                       </span>
                     ) : (
                       <span
-                        className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${
-                          isOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
-                        }`}
+                        className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${isOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
+                          }`}
                       />
                     )}
                   </div>
@@ -1193,11 +1186,10 @@ export default function HomePage() {
                           {sc.ticketId}
                         </span>
                         <span
-                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0 ${
-                            isP1
-                              ? "bg-red-50 text-red-700 border-red-200"
-                              : "bg-[#f3f3f3] text-[#444444] border-[#dddbda]"
-                          }`}
+                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0 ${isP1
+                            ? "bg-red-50 text-red-700 border-red-200"
+                            : "bg-[#f3f3f3] text-[#444444] border-[#dddbda]"
+                            }`}
                         >
                           {sc.priority.split(" ")[0]}
                         </span>
@@ -1271,523 +1263,512 @@ export default function HomePage() {
         />
       ) : (
         <section className="lg:col-span-8 flex flex-col h-full min-h-0 rounded-lg border border-[#dddbda] border-t-[3px] border-t-[#0176d3] bg-white overflow-hidden shadow-sm">
-        {/* SLDS Conversation Header */}
-        <div className="shrink-0 px-4 py-2.5 border-b border-[#e5e5e5] bg-white space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setOpenCaseId(null)}
-                className="px-2.5 py-1 rounded border border-[#dddbda] bg-white hover:bg-[#f3f3f3] active:scale-[0.97] text-xs font-medium text-[#0176d3] transition-all"
-              >
-                ← Cases
-              </button>
-
-              {/* Contact Avatar with Messenger Online Dot */}
-              <div className="relative shrink-0">
-                <div className="w-9 h-9 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] text-xs font-bold flex items-center justify-center">
-                  {activeScenario.customerInitials}
-                </div>
-                <span
-                  className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white ${
-                    isCustomerOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
-                  }`}
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-[#181818]">
-                    {activeScenario.customerName}
-                  </span>
-                  {/* Messenger-style small circle badge beside name */}
-                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#444444]">
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        isCustomerOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
-                      }`}
-                    />
-                    {isCustomerOnline ? "Online" : "Offline"}
-                  </span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#f3f3f3] border border-[#dddbda] text-[#706e6b]">
-                    {activeScenario.ticketId}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#706e6b]">
-                  {activeScenario.customerRole} • {activeScenario.title}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleAutoExtractDetails}
-                disabled={extractingDetails || simulatingClient}
-                className="px-2.5 py-1 rounded border border-[#0176d3] bg-[#eef4ff] hover:bg-[#dce9ff] active:scale-[0.97] text-[11px] font-semibold text-[#0176d3] disabled:opacity-50 transition-all"
-              >
-                {extractingDetails ? "Extracting Details..." : "Auto-Extract Details"}
-              </button>
-              <button
-                onClick={() => setContextExpanded((v) => !v)}
-                className="px-2.5 py-1 rounded border border-[#dddbda] bg-white hover:bg-[#f3f3f3] active:scale-[0.97] text-[11px] font-medium text-[#444444] transition-all"
-              >
-                {contextExpanded ? "Context Details ▲" : "Context Details ▼"}
-              </button>
-            </div>
-          </div>
-
-          {contextExpanded && (
-            <div className="pt-2 border-t border-[#ecebea] space-y-2 text-[11px] animate-panel-in">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[#706e6b] font-medium">Tools &amp; Logs:</span>
-                {activeScenario.toolLinks.map((tool) => (
-                  <a
-                    key={tool.slug}
-                    href={`/tools/${tool.slug}?ticket=${encodeURIComponent(
-                      activeScenario.ticketId
-                    )}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-2.5 py-0.5 rounded bg-[#eef4ff] hover:bg-[#dce9ff] border border-[#c9dfff] text-[#0176d3] font-semibold text-[10px] transition-colors"
-                  >
-                    {tool.label}
-                  </a>
-                ))}
-              </div>
-              <div className="text-[#5c4813] text-[11px] bg-[#fef7e0] border border-[#f5d576] rounded px-2.5 py-1.5">
-                <strong>Internal Note:</strong> {activeScenario.internalNotes}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* SLDS Conversation Feed */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4 bg-[#fafaf9]">
-          <div className="flex justify-center">
-            <span className="text-[10px] font-semibold uppercase tracking-wider px-3 py-0.5 rounded-full bg-white border border-[#dddbda] text-[#706e6b]">
-              Today • Messaging Session
-            </span>
-          </div>
-
-          {currentMessages.map((msg) => {
-            if (msg.sender === "system") {
-              return (
-                <div key={msg.id} className="flex justify-center animate-message-in">
-                  <span className="text-[11px] px-3 py-1 rounded bg-[#eef4ff] border border-[#c9dfff] text-[#014486]">
-                    {msg.text}
-                  </span>
-                </div>
-              );
-            }
-
-            const isTsr = msg.sender === "tsr";
-            if (isTsr) {
-              return (
-                <div
-                  key={msg.id}
-                  className="flex flex-col items-end animate-message-in"
+          {/* SLDS Conversation Header */}
+          <div className="shrink-0 px-4 py-2.5 border-b border-[#e5e5e5] bg-white space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setOpenCaseId(null)}
+                  className="px-2.5 py-1 rounded border border-[#dddbda] bg-white hover:bg-[#f3f3f3] active:scale-[0.97] text-xs font-medium text-[#0176d3] transition-all"
                 >
-                  {msg.aiTag && (
-                    <span className="mb-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3]">
-                      {msg.aiTag}
-                    </span>
-                  )}
-                  <div className="max-w-[74%] rounded-xl rounded-br-none px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap bg-[#0176d3] text-white shadow-sm">
-                    {msg.text}
-                  </div>
-                  <div className="flex items-center gap-1.5 mt-1 text-[10px] text-[#706e6b]">
-                    <span>{msg.name}</span>
-                    <span>• {msg.timestamp}</span>
-                    {msg.shielded && (
-                      <span className="text-[#2e844a] font-semibold">
-                        • Verified
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            }
+                  ← Cases
+                </button>
 
-            // Inbound Customer Message with Avatar beside bubble
-            return (
-              <div
-                key={msg.id}
-                className="flex items-end gap-2.5 animate-message-in"
-              >
-                <div className="relative shrink-0 mb-4">
-                  <div
-                    className="w-7 h-7 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] text-[10px] font-bold flex items-center justify-center"
-                    title={msg.name}
-                  >
+                {/* Contact Avatar with Messenger Online Dot */}
+                <div className="relative shrink-0">
+                  <div className="w-9 h-9 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] text-xs font-bold flex items-center justify-center">
                     {activeScenario.customerInitials}
                   </div>
                   <span
-                    className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#fafaf9] ${
-                      isCustomerOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
-                    }`}
+                    className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white ${isCustomerOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
+                      }`}
                   />
                 </div>
-                <div className="flex flex-col items-start max-w-[74%]">
-                  <div className="rounded-xl rounded-bl-none px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap bg-white border border-[#dddbda] text-[#181818] shadow-xs">
-                    {msg.text}
-                  </div>
-                  <div className="flex items-center gap-1.5 mt-1 text-[10px] text-[#706e6b]">
-                    <span className="font-semibold text-[#3e3e3c]">
-                      {msg.name}
-                    </span>
-                    <span>• {msg.timestamp}</span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
 
-          {simulatingClient && (
-            <div className="flex items-end gap-2.5 animate-message-in">
-              <div className="w-7 h-7 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] text-[10px] font-bold flex items-center justify-center shrink-0 mb-4">
-                {activeScenario.customerInitials}
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-[#181818]">
+                      {activeScenario.customerName}
+                    </span>
+                    {/* Messenger-style small circle badge beside name */}
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#444444]">
+                      <span
+                        className={`w-2 h-2 rounded-full ${isCustomerOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
+                          }`}
+                      />
+                      {isCustomerOnline ? "Online" : "Offline"}
+                    </span>
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#f3f3f3] border border-[#dddbda] text-[#706e6b]">
+                      {activeScenario.ticketId}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#706e6b]">
+                    {activeScenario.customerRole} • {activeScenario.title}
+                  </p>
+                </div>
               </div>
-              <div className="flex flex-col items-start">
-                <div className="rounded-xl rounded-bl-none px-4 py-3 bg-white border border-[#dddbda] flex items-center gap-1.5 shadow-xs">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#706e6b] animate-bounce [animation-delay:-0.3s]" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#706e6b] animate-bounce [animation-delay:-0.15s]" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#706e6b] animate-bounce" />
-                </div>
-                <div className="mt-1 text-[10px] text-[#706e6b]">
-                  {activeScenario.customerName} is typing...
-                </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleAutoExtractDetails}
+                  disabled={extractingDetails || simulatingClient}
+                  className="px-2.5 py-1 rounded border border-[#0176d3] bg-[#eef4ff] hover:bg-[#dce9ff] active:scale-[0.97] text-[11px] font-semibold text-[#0176d3] disabled:opacity-50 transition-all"
+                >
+                  {extractingDetails ? "Extracting Details..." : "Auto-Extract Details"}
+                </button>
+                <button
+                  onClick={() => setContextExpanded((v) => !v)}
+                  className="px-2.5 py-1 rounded border border-[#dddbda] bg-white hover:bg-[#f3f3f3] active:scale-[0.97] text-[11px] font-medium text-[#444444] transition-all"
+                >
+                  {contextExpanded ? "Context Details ▲" : "Context Details ▼"}
+                </button>
               </div>
             </div>
-          )}
 
-          <div ref={chatEndRef} />
-        </div>
+            {contextExpanded && (
+              <div className="pt-2 border-t border-[#ecebea] space-y-2 text-[11px] animate-panel-in">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[#706e6b] font-medium">Tools &amp; Logs:</span>
+                  {activeScenario.toolLinks.map((tool) => (
+                    <a
+                      key={tool.slug}
+                      href={`/tools/${tool.slug}?ticket=${encodeURIComponent(
+                        activeScenario.ticketId
+                      )}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-2.5 py-0.5 rounded bg-[#eef4ff] hover:bg-[#dce9ff] border border-[#c9dfff] text-[#0176d3] font-semibold text-[10px] transition-colors"
+                    >
+                      {tool.label}
+                    </a>
+                  ))}
+                </div>
+                <div className="text-[#5c4813] text-[11px] bg-[#fef7e0] border border-[#f5d576] rounded px-2.5 py-1.5">
+                  <strong>Internal Note:</strong> {activeScenario.internalNotes}
+                </div>
+              </div>
+            )}
+          </div>
 
-        {/* SLDS Composer Footer */}
-        <div className="shrink-0 p-3.5 border-t border-[#e5e5e5] bg-white space-y-2">
-          {reviewWarning && (
-            <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800 flex items-center justify-between gap-2 animate-panel-in">
-              <span>{reviewWarning}</span>
+          {/* SLDS Conversation Feed */}
+          <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4 bg-[#fafaf9]">
+            <div className="flex justify-center">
+              <span className="text-[10px] font-semibold uppercase tracking-wider px-3 py-0.5 rounded-full bg-white border border-[#dddbda] text-[#706e6b]">
+                Today • Messaging Session
+              </span>
+            </div>
+
+            {currentMessages.map((msg) => {
+              if (msg.sender === "system") {
+                return (
+                  <div key={msg.id} className="flex justify-center animate-message-in">
+                    <span className="text-[11px] px-3 py-1 rounded bg-[#eef4ff] border border-[#c9dfff] text-[#014486]">
+                      {msg.text}
+                    </span>
+                  </div>
+                );
+              }
+
+              const isTsr = msg.sender === "tsr";
+              if (isTsr) {
+                return (
+                  <div
+                    key={msg.id}
+                    className="flex flex-col items-end animate-message-in"
+                  >
+                    {msg.aiTag && (
+                      <span className="mb-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3]">
+                        {msg.aiTag}
+                      </span>
+                    )}
+                    <div className="max-w-[74%] rounded-xl rounded-br-none px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap bg-[#0176d3] text-white shadow-sm">
+                      {msg.text}
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-1 text-[10px] text-[#706e6b]">
+                      <span>{msg.name}</span>
+                      <span>• {msg.timestamp}</span>
+                      {msg.shielded && (
+                        <span className="text-[#2e844a] font-semibold">
+                          • Verified
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
+              // Inbound Customer Message with Avatar beside bubble
+              return (
+                <div
+                  key={msg.id}
+                  className="flex items-end gap-2.5 animate-message-in"
+                >
+                  <div className="relative shrink-0 mb-4">
+                    <div
+                      className="w-7 h-7 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] text-[10px] font-bold flex items-center justify-center"
+                      title={msg.name}
+                    >
+                      {activeScenario.customerInitials}
+                    </div>
+                    <span
+                      className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#fafaf9] ${isCustomerOnline ? "bg-[#2e844a]" : "bg-[#b0adab]"
+                        }`}
+                    />
+                  </div>
+                  <div className="flex flex-col items-start max-w-[74%]">
+                    <div className="rounded-xl rounded-bl-none px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap bg-white border border-[#dddbda] text-[#181818] shadow-xs">
+                      {msg.text}
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-1 text-[10px] text-[#706e6b]">
+                      <span className="font-semibold text-[#3e3e3c]">
+                        {msg.name}
+                      </span>
+                      <span>• {msg.timestamp}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {simulatingClient && (
+              <div className="flex items-end gap-2.5 animate-message-in">
+                <div className="w-7 h-7 rounded-full bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] text-[10px] font-bold flex items-center justify-center shrink-0 mb-4">
+                  {activeScenario.customerInitials}
+                </div>
+                <div className="flex flex-col items-start">
+                  <div className="rounded-xl rounded-bl-none px-4 py-3 bg-white border border-[#dddbda] flex items-center gap-1.5 shadow-xs">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#706e6b] animate-bounce [animation-delay:-0.3s]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#706e6b] animate-bounce [animation-delay:-0.15s]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#706e6b] animate-bounce" />
+                  </div>
+                  <div className="mt-1 text-[10px] text-[#706e6b]">
+                    {activeScenario.customerName} is typing...
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div ref={chatEndRef} />
+          </div>
+
+          {/* SLDS Composer Footer */}
+          <div className="shrink-0 p-3.5 border-t border-[#e5e5e5] bg-white space-y-2">
+            {reviewWarning && (
+              <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800 flex items-center justify-between gap-2 animate-panel-in">
+                <span>{reviewWarning}</span>
+                <button
+                  onClick={() => deliverMessage(composerText.trim(), false)}
+                  className="shrink-0 px-2.5 py-0.5 rounded bg-white hover:bg-red-100 border border-red-200 text-[10px] font-semibold text-red-800 active:scale-[0.97] transition-all"
+                >
+                  Send Anyway
+                </button>
+              </div>
+            )}
+
+            <textarea
+              rows={3}
+              value={composerText}
+              onChange={(e) => {
+                setComposerText(e.target.value);
+                setReviewWarning(null);
+                if (e.target.value.trim() !== suggestedReply.trim()) {
+                  setInsertedReply(false);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSendToCustomer();
+                }
+              }}
+              placeholder="Write a message..."
+              className="w-full rounded border border-[#dddbda] bg-white p-2.5 text-xs text-[#181818] placeholder:text-[#706e6b] focus:outline-none focus:border-[#0176d3] focus:ring-2 focus:ring-[#0176d3]/20 resize-none transition-all"
+            />
+
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] text-[#706e6b]">
+                {reviewingSend ? (
+                  <span className="text-[#0176d3] font-medium">
+                    Checking message before sending...
+                  </span>
+                ) : insertedReply ? (
+                  <span className="text-[#2e844a] font-medium flex items-center gap-1">
+                    <CheckCircleIcon className="w-3.5 h-3.5" />
+                    Reply ready to send
+                  </span>
+                ) : (
+                  <span>Enter to send</span>
+                )}
+              </div>
+
               <button
-                onClick={() => deliverMessage(composerText.trim(), false)}
-                className="shrink-0 px-2.5 py-0.5 rounded bg-white hover:bg-red-100 border border-red-200 text-[10px] font-semibold text-red-800 active:scale-[0.97] transition-all"
+                onClick={handleSendToCustomer}
+                disabled={!composerText.trim() || reviewingSend}
+                className="flex items-center gap-1.5 px-4 py-1.5 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-xs font-semibold disabled:opacity-40 transition-all"
               >
-                Send Anyway
+                <SendIcon className="w-3.5 h-3.5" />
+                {reviewingSend ? "Checking..." : "Send"}
               </button>
             </div>
-          )}
-
-          <textarea
-            rows={3}
-            value={composerText}
-            onChange={(e) => {
-              setComposerText(e.target.value);
-              setReviewWarning(null);
-              if (e.target.value.trim() !== suggestedReply.trim()) {
-                setInsertedReply(false);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                handleSendToCustomer();
-              }
-            }}
-            placeholder="Write a message..."
-            className="w-full rounded border border-[#dddbda] bg-white p-2.5 text-xs text-[#181818] placeholder:text-[#706e6b] focus:outline-none focus:border-[#0176d3] focus:ring-2 focus:ring-[#0176d3]/20 resize-none transition-all"
-          />
-
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-[11px] text-[#706e6b]">
-              {reviewingSend ? (
-                <span className="text-[#0176d3] font-medium">
-                  Checking message before sending...
-                </span>
-              ) : insertedReply ? (
-                <span className="text-[#2e844a] font-medium flex items-center gap-1">
-                  <CheckCircleIcon className="w-3.5 h-3.5" />
-                  Reply ready to send
-                </span>
-              ) : (
-                <span>Enter to send</span>
-              )}
-            </div>
-
-            <button
-              onClick={handleSendToCustomer}
-              disabled={!composerText.trim() || reviewingSend}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-xs font-semibold disabled:opacity-40 transition-all"
-            >
-              <SendIcon className="w-3.5 h-3.5" />
-              {reviewingSend ? "Checking..." : "Send"}
-            </button>
           </div>
-        </div>
-      </section>
+        </section>
       )}
 
       {/* RIGHT COLUMN: Service Replies + Bottom-Right Expandable Precedent Finder (4 cols) */}
       <aside className="lg:col-span-4 flex flex-col h-full min-h-0 gap-3">
         <div className="flex-1 min-h-0 flex flex-col rounded-lg border border-[#dddbda] border-t-[3px] border-t-[#0176d3] bg-white overflow-hidden shadow-sm">
-        {/* SLDS Card Header */}
-        <div className="shrink-0 p-3.5 border-b border-[#e5e5e5] bg-white space-y-2.5">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
-              <div className="w-5 h-5 rounded bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] flex items-center justify-center">
-                <ShieldCheckIcon className="w-3.5 h-3.5" />
+          {/* SLDS Card Header */}
+          <div className="shrink-0 p-3.5 border-b border-[#e5e5e5] bg-white space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <div className="w-5 h-5 rounded bg-[#eef4ff] border border-[#c9dfff] text-[#0176d3] flex items-center justify-center">
+                  <ShieldCheckIcon className="w-3.5 h-3.5" />
+                </div>
+                <span className="text-xs font-bold text-[#181818]">
+                  Service Replies
+                </span>
               </div>
-              <span className="text-xs font-bold text-[#181818]">
-                Service Replies
-              </span>
-            </div>
 
-            <div className="flex items-center gap-1.5">
-              {/* CES (Customer Experience Score 1-100%) Analyzer */}
-              {(() => {
-                const ces = cesByTicket[activeScenario.id] || {
-                  score: getInitialCesForSentiment(activeScenario.clientSentiment),
-                  delta: 0,
-                  reason: "Initial customer experience score",
-                };
-                const hasInteraction =
-                  currentMessages.some((m) => m.sender === "tsr") ||
-                  currentMessages.filter((m) => m.sender === "customer").length >
+              <div className="flex items-center gap-1.5">
+                {/* CES (Customer Experience Score 1-100%) Analyzer */}
+                {(() => {
+                  const ces = cesByTicket[activeScenario.id] || {
+                    score: getInitialCesForSentiment(activeScenario.clientSentiment),
+                    delta: 0,
+                    reason: "Initial customer experience score",
+                  };
+                  const hasInteraction =
+                    currentMessages.some((m) => m.sender === "tsr") ||
+                    currentMessages.filter((m) => m.sender === "customer").length >
                     1;
-                const cesBadgeStyle =
-                  ces.score >= 75
-                    ? {
+                  const cesBadgeStyle =
+                    ces.score >= 75
+                      ? {
                         classes: "bg-[#ebf7ee] text-[#2e844a] border-[#b7e1c2]",
                         dot: "bg-[#2e844a]",
                       }
-                    : ces.score >= 50
-                    ? {
-                        classes: "bg-[#fef7e0] text-[#8c6800] border-[#f5d576]",
-                        dot: "bg-[#d97706]",
-                      }
-                    : {
-                        classes: "bg-red-50 text-red-700 border-red-200",
-                        dot: "bg-red-600",
-                      };
-                return (
-                  <span
-                    title={ces.reason}
-                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border transition-all ${cesBadgeStyle.classes}`}
-                  >
+                      : ces.score >= 50
+                        ? {
+                          classes: "bg-[#fef7e0] text-[#8c6800] border-[#f5d576]",
+                          dot: "bg-[#d97706]",
+                        }
+                        : {
+                          classes: "bg-red-50 text-red-700 border-red-200",
+                          dot: "bg-red-600",
+                        };
+                  return (
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${cesBadgeStyle.dot}`}
-                    />
-                    <span>
-                      CES: {ces.score}%
-                      {cesAnalyzingByTicket[activeScenario.id] ? " • AI" : ""}
+                      title={ces.reason}
+                      className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border transition-all ${cesBadgeStyle.classes}`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${cesBadgeStyle.dot}`}
+                      />
+                      <span>
+                        QA: {ces.score}%
+                        {cesAnalyzingByTicket[activeScenario.id] ? " • AI" : ""}
+                      </span>
+                      {hasInteraction &&
+                        ces.delta !== 0 &&
+                        !cesAnalyzingByTicket[activeScenario.id] && (
+                          <span className="font-mono text-[9px] opacity-90">
+                            ({ces.delta > 0 ? `+${ces.delta}` : ces.delta}%)
+                          </span>
+                        )}
                     </span>
-                    {hasInteraction &&
-                      ces.delta !== 0 &&
-                      !cesAnalyzingByTicket[activeScenario.id] && (
-                        <span className="font-mono text-[9px] opacity-90">
-                          ({ces.delta > 0 ? `+${ces.delta}` : ces.delta}%)
-                        </span>
-                      )}
-                  </span>
-                );
-              })()}
+                  );
+                })()}
 
-              {/* TSR Checks Toggle Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  setChecksEnabled((prev) => !prev);
-                  setReviewWarning(null);
-                }}
-                title="Toggle GuardianGate pre-send checks ON or OFF"
-                className={`text-[10px] font-semibold px-2 py-0.5 rounded border transition-all active:scale-[0.97] ${
-                  checksEnabled
+                {/* TSR Checks Toggle Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChecksEnabled((prev) => !prev);
+                    setReviewWarning(null);
+                  }}
+                  title="Toggle GuardianGate pre-send checks ON or OFF"
+                  className={`text-[10px] font-semibold px-2 py-0.5 rounded border transition-all active:scale-[0.97] ${checksEnabled
                     ? "bg-[#ebf7ee] text-[#2e844a] border-[#b7e1c2] hover:bg-[#dcf2e2]"
                     : "bg-[#fef7e0] text-[#8c6800] border-[#f5d576] hover:bg-[#fdf0c4]"
-                }`}
+                    }`}
+                >
+                  {checksEnabled ? "Checks: ON" : "Checks: OFF"}
+                </button>
+              </div>
+            </div>
+
+            {(() => {
+              const ces = cesByTicket[activeScenario.id];
+              const hasInteraction =
+                currentMessages.some((m) => m.sender === "tsr") ||
+                currentMessages.filter((m) => m.sender === "customer").length > 1;
+              if (!ces || ces.delta === 0 || !hasInteraction) return null;
+              const dropped = ces.delta < 0;
+              return (
+                <div
+                  className={`rounded border px-2.5 py-1 text-[10px] font-medium flex items-center justify-between gap-2 animate-panel-in ${dropped
+                    ? "border-red-200 bg-red-50 text-red-800"
+                    : "border-[#b7e1c2] bg-[#ebf7ee] text-[#1e5c31]"
+                    }`}
+                >
+                  <span className="truncate">{ces.reason}</span>
+                  <span className="font-mono font-bold shrink-0">
+                    {ces.delta > 0 ? `+${ces.delta}%` : `${ces.delta}%`}
+                  </span>
+                </div>
+              );
+            })()}
+
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={optionalNote}
+                onChange={(e) => setOptionalNote(e.target.value)}
+                placeholder="Optional instruction..."
+                className="flex-1 min-w-0 rounded border border-[#dddbda] bg-white px-2.5 py-1.5 text-xs text-[#181818] placeholder:text-[#706e6b] focus:outline-none focus:border-[#0176d3] transition-all"
+              />
+              <button
+                onClick={handleDraftReply}
+                disabled={aiBusy}
+                className="px-3 py-1.5 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-xs font-semibold shrink-0 disabled:opacity-50 transition-all"
               >
-                {checksEnabled ? "Checks: ON" : "Checks: OFF"}
+                {loadingDraft ? "Drafting..." : isEmailCase ? "Draft Email" : "Draft Reply"}
               </button>
             </div>
           </div>
 
-          {(() => {
-            const ces = cesByTicket[activeScenario.id];
-            const hasInteraction =
-              currentMessages.some((m) => m.sender === "tsr") ||
-              currentMessages.filter((m) => m.sender === "customer").length > 1;
-            if (!ces || ces.delta === 0 || !hasInteraction) return null;
-            const dropped = ces.delta < 0;
-            return (
-              <div
-                className={`rounded border px-2.5 py-1 text-[10px] font-medium flex items-center justify-between gap-2 animate-panel-in ${
-                  dropped
-                    ? "border-red-200 bg-red-50 text-red-800"
-                    : "border-[#b7e1c2] bg-[#ebf7ee] text-[#1e5c31]"
-                }`}
-              >
-                <span className="truncate">{ces.reason}</span>
-                <span className="font-mono font-bold shrink-0">
-                  {ces.delta > 0 ? `+${ces.delta}%` : `${ces.delta}%`}
-                </span>
-              </div>
-            );
-          })()}
-
-          {!checksEnabled && (
-            <div className="rounded border border-[#f5d576] bg-[#fef7e0] px-2.5 py-1.5 text-[11px] text-[#8c6800] font-medium animate-panel-in">
-              Governance checks are turned OFF — messages will send directly without trap/leak verification.
-            </div>
-          )}
-
-          <div className="flex gap-1.5">
-            <input
-              type="text"
-              value={optionalNote}
-              onChange={(e) => setOptionalNote(e.target.value)}
-              placeholder="Optional instruction..."
-              className="flex-1 min-w-0 rounded border border-[#dddbda] bg-white px-2.5 py-1.5 text-xs text-[#181818] placeholder:text-[#706e6b] focus:outline-none focus:border-[#0176d3] transition-all"
+          {/* Scrollable Content */}
+          <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 bg-[#fafaf9]">
+            {/* Always-Visible 5-Parameter Governance Checklist + Additional Checks */}
+            <GovernanceChecklistCard
+              analysis={lastAnalysisByTicket[activeScenario.id] || null}
+              checking={reviewingSend}
+              checksEnabled={checksEnabled}
+              hasDraftText={Boolean(composerText.trim())}
+              onRunCheck={handleCheckDraft}
+              expandedTraps={expandedTraps}
+              onToggleTrap={toggleTrapExpand}
+              smeRequested={smeRequested}
+              onRequestSme={() => setSmeRequested(true)}
             />
-            <button
-              onClick={handleDraftReply}
-              disabled={aiBusy}
-              className="px-3 py-1.5 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-xs font-semibold shrink-0 disabled:opacity-50 transition-all"
-            >
-              {loadingDraft ? "Drafting..." : isEmailCase ? "Draft Email" : "Draft Reply"}
-            </button>
+
+            {/* Extracted Case Details Card (Right Panel, High Readability) */}
+            {extractedDetailsByTicket[activeScenario.id] && (
+              <div className="rounded border border-[#c9dfff] bg-white p-3.5 space-y-2.5 shadow-xs animate-panel-in">
+                <div className="flex items-center justify-between border-b border-[#ecebea] pb-2">
+                  <span className="text-xs font-bold text-[#014486]">
+                    Extracted Case Details
+                  </span>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#eef4ff] text-[#0176d3] border border-[#c9dfff]">
+                    AI • Auto-Intake
+                  </span>
+                </div>
+                <div className="space-y-2 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pb-1.5 border-b border-[#ecebea]">
+                    <div className="flex flex-col">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
+                        Customer Email
+                      </span>
+                      <span className="text-[#0176d3] font-medium mt-0.5 break-all">
+                        {extractedDetailsByTicket[activeScenario.id].customerEmail}
+                      </span>
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
+                        Domain / Tenant
+                      </span>
+                      <span className="text-[#181818] font-mono text-[11px] mt-0.5 break-all">
+                        {extractedDetailsByTicket[activeScenario.id].domain}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
+                      Environment
+                    </span>
+                    <span className="text-[#181818] leading-snug mt-0.5">
+                      {extractedDetailsByTicket[activeScenario.id].environment}
+                    </span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
+                      Symptom
+                    </span>
+                    <span className="text-[#181818] leading-snug mt-0.5">
+                      {extractedDetailsByTicket[activeScenario.id].symptom}
+                    </span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
+                      Impact
+                    </span>
+                    <span className="text-[#181818] leading-snug mt-0.5">
+                      {extractedDetailsByTicket[activeScenario.id].impact}
+                    </span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
+                      Recent Changes
+                    </span>
+                    <span className="text-[#181818] leading-snug mt-0.5">
+                      {extractedDetailsByTicket[activeScenario.id].recentChanges}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {aiBusy ? (
+              <div className="space-y-3 animate-panel-in">
+                <div className="rounded border border-[#dddbda] bg-white p-3.5 space-y-2.5">
+                  <div className="text-xs font-medium text-[#0176d3]">
+                    {reviewingSend
+                      ? "Checking your message..."
+                      : "Drafting a short, safe reply..."}
+                  </div>
+                  <div className="h-2.5 rounded slds-shimmer w-4/5" />
+                  <div className="h-2.5 rounded slds-shimmer w-3/5" />
+                </div>
+              </div>
+            ) : !suggestedReply && !flaggedAnalysis ? (
+              <div className="rounded border border-dashed border-[#dddbda] bg-white p-6 text-center space-y-1.5">
+                <p className="text-xs font-semibold text-[#3e3e3c]">
+                  Ready to draft
+                </p>
+                <p className="text-[11px] text-[#706e6b]">
+                  Click <strong>Draft Reply</strong> for a short, customer-ready response—or type your own in the chat.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3 animate-panel-in">
+                {/* Short & Sweet Suggested Reply */}
+                {suggestedReply && (
+                  <div className="rounded border border-[#dddbda] bg-white p-3 space-y-2 shadow-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#181818]">
+                        {flaggedAnalysis ? "Safer Reply" : "Suggested Reply"}
+                      </span>
+                      <button
+                        onClick={handleInsertIntoComposer}
+                        className="px-2.5 py-1 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-[11px] font-semibold transition-all"
+                      >
+                        {insertedReply ? "✓ Inserted" : "Insert into Composer"}
+                      </button>
+                    </div>
+                    <textarea
+                      rows={5}
+                      value={suggestedReply}
+                      onChange={(e) => {
+                        setSuggestedReply(e.target.value);
+                        if (insertedReply) setComposerText(e.target.value);
+                      }}
+                      className="w-full rounded border border-[#dddbda] bg-[#fafaf9] p-2.5 text-xs text-[#181818] leading-relaxed focus:outline-none focus:border-[#0176d3] resize-none transition-all"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-        </div>
-
-        {/* Scrollable Content */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 bg-[#fafaf9]">
-          {/* Always-Visible 5-Parameter Governance Checklist + Additional Checks */}
-          <GovernanceChecklistCard
-            analysis={lastAnalysisByTicket[activeScenario.id] || null}
-            checking={reviewingSend}
-            checksEnabled={checksEnabled}
-            hasDraftText={Boolean(composerText.trim())}
-            onRunCheck={handleCheckDraft}
-            expandedTraps={expandedTraps}
-            onToggleTrap={toggleTrapExpand}
-            smeRequested={smeRequested}
-            onRequestSme={() => setSmeRequested(true)}
-          />
-
-          {/* Extracted Case Details Card (Right Panel, High Readability) */}
-          {extractedDetailsByTicket[activeScenario.id] && (
-            <div className="rounded border border-[#c9dfff] bg-white p-3.5 space-y-2.5 shadow-xs animate-panel-in">
-              <div className="flex items-center justify-between border-b border-[#ecebea] pb-2">
-                <span className="text-xs font-bold text-[#014486]">
-                  Extracted Case Details
-                </span>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#eef4ff] text-[#0176d3] border border-[#c9dfff]">
-                  AI • Auto-Intake
-                </span>
-              </div>
-              <div className="space-y-2 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pb-1.5 border-b border-[#ecebea]">
-                  <div className="flex flex-col">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
-                      Customer Email
-                    </span>
-                    <span className="text-[#0176d3] font-medium mt-0.5 break-all">
-                      {extractedDetailsByTicket[activeScenario.id].customerEmail}
-                    </span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
-                      Domain / Tenant
-                    </span>
-                    <span className="text-[#181818] font-mono text-[11px] mt-0.5 break-all">
-                      {extractedDetailsByTicket[activeScenario.id].domain}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
-                    Environment
-                  </span>
-                  <span className="text-[#181818] leading-snug mt-0.5">
-                    {extractedDetailsByTicket[activeScenario.id].environment}
-                  </span>
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
-                    Symptom
-                  </span>
-                  <span className="text-[#181818] leading-snug mt-0.5">
-                    {extractedDetailsByTicket[activeScenario.id].symptom}
-                  </span>
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
-                    Impact
-                  </span>
-                  <span className="text-[#181818] leading-snug mt-0.5">
-                    {extractedDetailsByTicket[activeScenario.id].impact}
-                  </span>
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#706e6b]">
-                    Recent Changes
-                  </span>
-                  <span className="text-[#181818] leading-snug mt-0.5">
-                    {extractedDetailsByTicket[activeScenario.id].recentChanges}
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {aiBusy ? (
-            <div className="space-y-3 animate-panel-in">
-              <div className="rounded border border-[#dddbda] bg-white p-3.5 space-y-2.5">
-                <div className="text-xs font-medium text-[#0176d3]">
-                  {reviewingSend
-                    ? "Checking your message..."
-                    : "Drafting a short, safe reply..."}
-                </div>
-                <div className="h-2.5 rounded slds-shimmer w-4/5" />
-                <div className="h-2.5 rounded slds-shimmer w-3/5" />
-              </div>
-            </div>
-          ) : !suggestedReply && !flaggedAnalysis ? (
-            <div className="rounded border border-dashed border-[#dddbda] bg-white p-6 text-center space-y-1.5">
-              <p className="text-xs font-semibold text-[#3e3e3c]">
-                Ready to draft
-              </p>
-              <p className="text-[11px] text-[#706e6b]">
-                Click <strong>Draft Reply</strong> for a short, customer-ready response—or type your own in the chat.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3 animate-panel-in">
-              {/* Short & Sweet Suggested Reply */}
-              {suggestedReply && (
-                <div className="rounded border border-[#dddbda] bg-white p-3 space-y-2 shadow-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#181818]">
-                      {flaggedAnalysis ? "Safer Reply" : "Suggested Reply"}
-                    </span>
-                    <button
-                      onClick={handleInsertIntoComposer}
-                      className="px-2.5 py-1 rounded bg-[#0176d3] hover:bg-[#014486] active:scale-[0.97] text-white text-[11px] font-semibold transition-all"
-                    >
-                      {insertedReply ? "✓ Inserted" : "Insert into Composer"}
-                    </button>
-                  </div>
-                  <textarea
-                    rows={5}
-                    value={suggestedReply}
-                    onChange={(e) => {
-                      setSuggestedReply(e.target.value);
-                      if (insertedReply) setComposerText(e.target.value);
-                    }}
-                    className="w-full rounded border border-[#dddbda] bg-[#fafaf9] p-2.5 text-xs text-[#181818] leading-relaxed focus:outline-none focus:border-[#0176d3] resize-none transition-all"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-        </div>
         </div>
 
         {/* BOTTOM-RIGHT EXPANDABLE WIDGET: Case Intelligence & Precedent Finder */}

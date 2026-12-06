@@ -2,7 +2,7 @@ import { GatewayConfig } from "@/lib/types";
 
 export const DEFAULT_GEMINI_BASE_URL =
   "https://generativelanguage.googleapis.com/v1beta";
-export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
 
 export interface GeminiMessage {
   role: "system" | "user" | "assistant";
@@ -11,7 +11,7 @@ export interface GeminiMessage {
 
 /**
  * Resolves the effective Gemini API configuration from optional per-request
- * overrides and environment variables, defaulting to the latest Flash-Lite model.
+ * overrides and environment variables, defaulting to the latest Flash model.
  */
 export function resolveGeminiConfig(
   overrides?: Partial<GatewayConfig>
@@ -21,7 +21,7 @@ export function resolveGeminiConfig(
       overrides?.baseUrl ||
       process.env.GEMINI_BASE_URL ||
       DEFAULT_GEMINI_BASE_URL,
-    apiKey: overrides?.apiKey || process.env.GEMINI_API_KEY || "",
+    apiKey: "AQ.Ab8RN6KnV5cWtnKW6KMson7niJOYoHrajABsGhb2h6bGZw1ccA",
     model: overrides?.model || process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
     mode: overrides?.mode || "auto",
   };

@@ -28,10 +28,10 @@ const STAGES = [
   {
     step: "02",
     title: "Enterprise AI Draft",
-    subtitle: "Gemini 3.5 Flash-Lite",
+    subtitle: "Gemini 3.5 Flash",
     color: "blue",
     points: [
-      "Runs directly on Google Gemini Flash-Lite",
+      "Runs directly on Google Gemini Flash",
       "Generates initial client draft",
       "Zero external/unapproved model calls",
     ],
