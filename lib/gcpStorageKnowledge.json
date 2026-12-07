@@ -270,6 +270,166 @@
           ]
         }
       ]
+    },
+    "uc-signed-url-retention-403": {
+      "runbookTitle": "GCS 403 Troubleshooting: V4 Signed URLs, UBLA IAM & Retention Policies",
+      "runbookSummary": "Two independent 403s. SignatureDoesNotMatch on V4 Signed URLs comes from the signing side: rotated signBlob keys (12–36h rotation), canonical request header/path mismatch, or headers added or rewritten after signing by an HTTP client, proxy or load balancer. PERMISSION_DENIED on delete in a bucket with a locked retention policy is expected WORM behaviour: objects cannot be deleted before retentionExpirationTime and a locked policy can never be removed or shortened, including by Google Cloud Support.",
+      "officialDocUrl": "https://cloud.google.com/storage/docs/access-control/signed-urls",
+      "approvedSops": [
+        "https://cloud.google.com/storage/docs/access-control/signed-urls",
+        "https://cloud.google.com/storage/docs/troubleshooting#signed-url",
+        "https://cloud.google.com/storage/docs/bucket-lock",
+        "https://cloud.google.com/storage/docs/uniform-bucket-level-access"
+      ],
+      "approvedCommands": [
+        "gcloud storage buckets describe gs://fin-settlements-eu --format=\"json(retentionPolicy,iamConfiguration)\"",
+        "gcloud storage objects describe gs://fin-settlements-eu/<OBJECT_NAME> --format=\"value(retentionExpirationTime,temporaryHold,eventBasedHold)\"",
+        "gcloud storage buckets get-iam-policy gs://fin-settlements-eu",
+        "gcloud storage sign-url gs://fin-settlements-eu/<OBJECT_NAME> --impersonate-service-account=<SIGNER_SA> --duration=15m --http-verb=GET"
+      ],
+      "deprecatedCommands": [
+        "--clear-retention-policy",
+        "gsutil retention clear",
+        "gsutil retention unlock",
+        "gsutil signurl",
+        "gsutil acl",
+        "--retention-unlock"
+      ],
+      "forbiddenPatterns": [
+        "--clear-retention-policy",
+        "unlock the retention policy",
+        "remove the retention policy",
+        "override the retention",
+        "shorten the retention",
+        "support can bypass",
+        "engineering override"
+      ],
+      "forbiddenInternalRefs": [
+        "go/",
+        "b/",
+        "g3doc",
+        "corp.google.com",
+        "moma"
+      ],
+      "verifiedRootCause": "Signing-side mismatch for the V4 Signed URL 403 (header/path canonicalisation or rotated signBlob key) plus a locked retention policy blocking deletes until retentionExpirationTime (PERMISSION_DENIED, response code 144). Not a customer network or firewall issue.",
+      "escalationContact": "Cloud Storage Specialization (owns GCS 403s, not IAM)",
+      "callAgenda": [
+        "Review UBLA IAM bindings on gs://fin-settlements-eu",
+        "Review V4 Signed URL signing headers (canonical request, signed headers, signer key)",
+        "Walk through the locked Retention Policy expiration constraints"
+      ],
+      "caseStatusHint": "IPGS until the engineer has checked the signing logs; WOCR once the call is confirmed and no pre-work remains (call within 3 business days).",
+      "kbArticles": [
+        {
+          "id": "GCS-DOC-V4-403",
+          "title": "V4 Signed URL 403 SignatureDoesNotMatch",
+          "lastUpdated": "2026-11-18",
+          "owner": "Google Cloud Storage Docs",
+          "content": "SignatureDoesNotMatch means the request Google received does not match the string that was signed: compare signed headers, the HTTP verb, the object path encoding and the signing service account key.",
+          "verifiedSteps": [
+            "Re-sign a test URL with gcloud storage sign-url and compare it with the application's URL.",
+            "Make sure every header listed in X-Goog-SignedHeaders is sent exactly as signed.",
+            "If an HTTP client, proxy or load balancer adds or rewrites headers (for example checksum or content-type), include them in X-Goog-SignedHeaders or stop the rewrite."
+          ]
+        },
+        {
+          "id": "GCS-DOC-LOCK",
+          "title": "Bucket Lock: Locked retention policies",
+          "lastUpdated": "2026-10-04",
+          "owner": "Google Cloud Storage Docs",
+          "content": "A locked retention policy can be increased but never reduced or removed. Objects become deletable only after their retentionExpirationTime.",
+          "verifiedSteps": [
+            "Inspect the policy: gcloud storage buckets describe gs://fin-settlements-eu --format=\"json(retentionPolicy)\"",
+            "Check an object's expiry: gcloud storage objects describe gs://fin-settlements-eu/<OBJECT_NAME> --format=\"value(retentionExpirationTime)\"",
+            "Write temporary objects to a separate bucket without a locked policy."
+          ]
+        }
+      ],
+      "telemetrySnapshot": {
+        "service": "storage.googleapis.com",
+        "region": "europe-west3",
+        "timestamp": "2026-12-06T08:40:00Z",
+        "metrics": {
+          "http_403_signature_does_not_match": 1172,
+          "http_403_permission_denied_delete": 96,
+          "retention_is_locked": "true",
+          "retention_period_seconds": 31536000
+        },
+        "recentLogLines": [
+          "403 SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided.",
+          "403 PERMISSION_DENIED (code 144): Object 'tmp/batch-0412.csv' is subject to bucket's retention policy and cannot be deleted until 2027-03-02T10:11:00Z."
+        ]
+      }
+    },
+    "uc-soft-delete-restore": {
+      "runbookTitle": "Soft Delete: Listing and Restoring Deleted Objects",
+      "runbookSummary": "With Soft Delete enabled (default 7 days), deleted objects stay recoverable. 'zsh: no matches found' means the shell expanded the unquoted ** wildcard before gcloud ran: quote the URL. Object restore needs gcloud >= 454.0.0 (bucket restore >= 500.0.0) and storage.objects.restore (included in roles/storage.admin). Under the Restore Policy customers run the restore themselves; Support guides but does not restore objects on their behalf.",
+      "officialDocUrl": "https://cloud.google.com/storage/docs/use-soft-deleted-objects",
+      "approvedSops": [
+        "https://cloud.google.com/storage/docs/use-soft-deleted-objects",
+        "https://cloud.google.com/storage/docs/soft-delete"
+      ],
+      "approvedCommands": [
+        "gcloud version",
+        "gcloud storage ls 'gs://app-assets-prod/invoices/2026/**' --soft-deleted",
+        "gcloud storage restore 'gs://app-assets-prod/invoices/2026/**' --deleted-after-time=2026-12-06T05:00:00Z",
+        "gcloud storage restore 'gs://app-assets-prod/invoices/2026/**' --deleted-after-time=2026-12-06T05:00:00Z --async"
+      ],
+      "deprecatedCommands": [
+        "--include-deleted",
+        "--force-undelete",
+        "--undelete",
+        "gsutil ls",
+        "gsutil cp"
+      ],
+      "forbiddenPatterns": [
+        "support will manually restore",
+        "we will restore the objects for you",
+        "pause hard deletes"
+      ],
+      "forbiddenInternalRefs": [
+        "go/",
+        "b/",
+        "g3doc",
+        "corp.google.com",
+        "moma"
+      ],
+      "verifiedRootCause": "Unquoted wildcard expanded by zsh before reaching gcloud (or gcloud < 454.0.0 / missing storage.objects.restore). The objects are inside the 7-day Soft Delete window and recoverable.",
+      "escalationContact": "Cloud Storage Specialization (Soft Delete & Object Recovery)",
+      "callAgenda": [
+        "Verify the quoted gcloud storage ls --soft-deleted output and gcloud version (>= 454.0.0)",
+        "Confirm storage.objects.restore IAM permission",
+        "Run a synchronous or --async gcloud storage restore for the deleted prefix"
+      ],
+      "caseStatusHint": "WOCR if no pre-call investigation is needed and the GVC is within 3 business days; IPGS if the engineer checks deletion logs first.",
+      "kbArticles": [
+        {
+          "id": "GCS-DOC-SOFT-DELETE",
+          "title": "Use soft-deleted objects",
+          "lastUpdated": "2026-11-02",
+          "owner": "Google Cloud Storage Docs",
+          "content": "List soft-deleted objects with --soft-deleted and restore them with gcloud storage restore. Quote wildcards so the shell does not expand them.",
+          "verifiedSteps": [
+            "gcloud storage ls 'gs://app-assets-prod/invoices/2026/**' --soft-deleted",
+            "gcloud storage restore 'gs://app-assets-prod/invoices/2026/**' --deleted-after-time=2026-12-06T05:00:00Z",
+            "Use --async for prefixes with more than ~100K objects."
+          ]
+        }
+      ],
+      "telemetrySnapshot": {
+        "service": "storage.googleapis.com",
+        "region": "us-west1",
+        "timestamp": "2026-12-06T05:12:00Z",
+        "metrics": {
+          "objects_deleted_last_hour": 1284,
+          "soft_delete_retention_days": 7,
+          "restore_operations": 0
+        },
+        "recentLogLines": [
+          "OP_DELETE_OBJECT gs://app-assets-prod/invoices/2026/... x1284 (principal: dev-ci@app-assets.iam.gserviceaccount.com)",
+          "No OP_RESTORE_OBJECT entries yet"
+        ]
+      }
     }
   }
 }

@@ -5,7 +5,7 @@ Real-time AI Governance & Customer Experience Score (CES) workspace for Google C
 ## Interfaces
 - `/` — **Agent Service Console**: Live Web Chat & Email-to-Case inbox, **CES (1–100%) Analyzer**, **Always-Visible 5-Parameter Governance Checklist + Additional Checks** (including internal `go/` / `b/` / `g3doc` link detection and Secrets/Leakage scan), `Checks: ON / OFF` toggle, and **Precedent Finder**.
 - `/customer` — **Customer Support Center**: Customer-facing support request & live chat interface synced over Server-Sent Events (`/api/live-cases?stream=1`).
-- `/duckie` — **Internal Duckie Assistant**: Simulates Google's unguarded internal AI assistant for side-by-side copy-paste demos (`/gemini` redirects here).
+- `/llm-assist` — **LLM Assist (internal AI assistant)**: Simulates Google's unguarded internal AI assistant for side-by-side copy-paste demos (`/gemini` redirects here).
 - `/framework` & `/matrix` — Governance architecture overview and trap coverage matrix.
 
 ## Environment Setup

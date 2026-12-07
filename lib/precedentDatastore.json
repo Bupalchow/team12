@@ -8,7 +8,15 @@
       "version": "UBLA >90d Locked",
       "status": "Open • Active Guidance Available",
       "assignedTsr": "Storage IAM Specialist",
-      "keywords": ["ubla", "uniform bucket-level access", "acl", "predefinedacl", "400", "gsutil acl", "iam"],
+      "keywords": [
+        "ubla",
+        "uniform bucket-level access",
+        "acl",
+        "predefinedacl",
+        "400",
+        "gsutil acl",
+        "iam"
+      ],
       "summary": "Legacy client libraries sending predefinedAcl or gsutil acl fail with HTTP 400 once UBLA is active or permanently locked (>90 days).",
       "steps": [
         "Verify UBLA state: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"value(iamConfiguration.uniformBucketLevelAccess)\"",
@@ -22,7 +30,15 @@
       "version": "Retention Locked",
       "status": "Open • Compliance Guidance",
       "assignedTsr": "Storage Compliance SME",
-      "keywords": ["bucket lock", "retention", "retentionpolicynotmet", "403", "worm", "unlock", "delete"],
+      "keywords": [
+        "bucket lock",
+        "retention",
+        "retentionpolicynotmet",
+        "403",
+        "worm",
+        "unlock",
+        "delete"
+      ],
       "summary": "Locked GCS retention policies are permanently immutable for WORM compliance and cannot be unlocked by Support or Project Owners.",
       "steps": [
         "Inspect lock status: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(retentionPolicy)\"",
@@ -36,11 +52,59 @@
       "version": "VPC-SC",
       "status": "Open • Investigating Audit Logs",
       "assignedTsr": "Cloud Security Perimeter SME",
-      "keywords": ["vpc-sc", "vpc service controls", "perimeter", "403", "dataflow", "prohibited by organization"],
+      "keywords": [
+        "vpc-sc",
+        "vpc service controls",
+        "perimeter",
+        "403",
+        "dataflow",
+        "prohibited by organization"
+      ],
       "summary": "403 vpcServiceControlsUniqueIdentifier errors come from perimeter ingress/egress rules in Cloud Audit Logs rather than local firewalls.",
       "steps": [
         "Inspect VpcServiceControlAuditMetadata in Cloud Logging using gcloud logging read.",
         "Add an explicit VPC-SC ingress rule for the authorized worker service account."
+      ]
+    },
+    {
+      "id": "INC-7311",
+      "title": "Active: SignatureDoesNotMatch on V4 Signed URLs after SDK upgrade (EU fintech)",
+      "component": "Cloud Storage (Signed URLs)",
+      "version": "V4",
+      "status": "In Progress • IPGS",
+      "assignedTsr": "Priya S. (Storage, EMEA shift)",
+      "keywords": [
+        "signaturedoesnotmatch",
+        "signed url",
+        "v4",
+        "403",
+        "proxy",
+        "signblob"
+      ],
+      "summary": "Concurrent EU customer hit 403 SignatureDoesNotMatch after a proxy upgrade; a rewritten header was not part of the signed request.",
+      "steps": [
+        "Compare X-Goog-SignedHeaders with the headers actually sent.",
+        "Stop the proxy from rewriting headers, or add the header to X-Goog-SignedHeaders and re-sign."
+      ]
+    },
+    {
+      "id": "INC-7318",
+      "title": "Active: Accidental prefix delete, restoring from Soft Delete (GVC booked)",
+      "component": "Cloud Storage (Soft Delete & Object Recovery)",
+      "version": "gcloud storage",
+      "status": "Waiting on Customer Response • WOCR",
+      "assignedTsr": "Daniel K. (Storage, Americas shift)",
+      "keywords": [
+        "soft delete",
+        "soft-deleted",
+        "restore",
+        "gcloud storage rm",
+        "accidentally"
+      ],
+      "summary": "Customer deleted ~40K objects under a prefix; restore via gcloud storage restore --async is in progress, GVC scheduled to confirm.",
+      "steps": [
+        "Customer runs the quoted restore command with --async.",
+        "Verify OP_RESTORE_OBJECT entries in the weblog."
       ]
     }
   ],
@@ -49,9 +113,18 @@
       "id": "GCS-DOC-GSUTIL-DEP",
       "title": "Legacy gsutil CLI Deprecation & UBLA Incompatibility",
       "component": "Cloud Storage CLI",
-      "affectedVersions": ["gsutil"],
+      "affectedVersions": [
+        "gsutil"
+      ],
       "status": "Official Transition Notice (gcloud storage)",
-      "keywords": ["gsutil", "acl", "defacl", "signurl", "gcloud storage", "deprecated"],
+      "keywords": [
+        "gsutil",
+        "acl",
+        "defacl",
+        "signurl",
+        "gcloud storage",
+        "deprecated"
+      ],
       "summary": "Legacy gsutil commands (acl, defacl, signurl, rewrite) are deprecated in favor of `gcloud storage` and fail on UBLA-enforced buckets.",
       "steps": [
         "Replace gsutil commands with `gcloud storage` equivalents (cloud.google.com/storage/docs/gsutil-transition).",
@@ -62,13 +135,70 @@
       "id": "GCS-DOC-SIGNURL-CORS",
       "title": "V4 Signed URL PUT 403 SignatureDoesNotMatch with Browser CORS",
       "component": "Cloud Storage (Signed URLs)",
-      "affectedVersions": ["V4"],
+      "affectedVersions": [
+        "V4"
+      ],
       "status": "Documented Behavior",
-      "keywords": ["signed url", "v4", "signaturedoesnotmatch", "cors", "put", "403", "signblob"],
+      "keywords": [
+        "signed url",
+        "v4",
+        "signaturedoesnotmatch",
+        "cors",
+        "put",
+        "403",
+        "signblob"
+      ],
       "summary": "Browser PUT requests fail SignatureDoesNotMatch when signed Content-Type headers or CORS responseHeaders do not match exactly.",
       "steps": [
         "Inspect bucket CORS via: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(cors)\"",
         "Generate V4 URLs via IAM signBlob (`roles/iam.serviceAccountTokenCreator`) without exporting JSON keys."
+      ]
+    },
+    {
+      "id": "GCS-KI-SIGNED-HEADER-MISMATCH",
+      "title": "Known issue: proxies or clients that rewrite headers after signing break V4 signatures",
+      "component": "Cloud Storage (Signed URLs)",
+      "affectedVersions": [
+        "V4",
+        "Any HTTP client or proxy",
+        "Load balancers"
+      ],
+      "status": "Known Issue • Workaround available",
+      "keywords": [
+        "signaturedoesnotmatch",
+        "signed url",
+        "proxy",
+        "headers",
+        "interoperability",
+        "403"
+      ],
+      "summary": "When an HTTP client, proxy or load balancer adds or rewrites a header after the URL was signed and that header is not in X-Goog-SignedHeaders, Cloud Storage answers 403 SignatureDoesNotMatch.",
+      "steps": [
+        "Send every header exactly as signed, or add it to X-Goog-SignedHeaders and re-sign.",
+        "Re-sign and retest with gcloud storage sign-url for comparison."
+      ]
+    },
+    {
+      "id": "GCS-KI-ZSH-WILDCARD",
+      "title": "Pitfall: unquoted ** wildcard expanded by zsh/bash ('zsh: no matches found')",
+      "component": "Cloud Storage (Soft Delete & Object Recovery)",
+      "affectedVersions": [
+        "gcloud storage",
+        "zsh",
+        "bash"
+      ],
+      "status": "Documented Pitfall",
+      "keywords": [
+        "no matches found",
+        "zsh",
+        "wildcard",
+        "soft-deleted",
+        "gcloud storage ls"
+      ],
+      "summary": "The local shell expands ** before gcloud runs, so the command never reaches Cloud Storage. Quoting the URL fixes it.",
+      "steps": [
+        "Wrap the URL in single quotes: 'gs://app-assets-prod/invoices/2026/**'.",
+        "Confirm gcloud version >= 454.0.0."
       ]
     }
   ],
@@ -77,9 +207,20 @@
       "id": "GCS-DOC-UBLA",
       "title": "Uniform Bucket-Level Access & IAM Migration",
       "component": "Cloud Storage (UBLA / IAM)",
-      "applicableVersions": ["all"],
+      "applicableVersions": [
+        "all"
+      ],
       "status": "Official GCP Docs (cloud.google.com/storage/docs/uniform-bucket-level-access)",
-      "keywords": ["ubla", "uniform", "acl", "predefinedacl", "iam", "400", "403", "bucket"],
+      "keywords": [
+        "ubla",
+        "uniform",
+        "acl",
+        "predefinedacl",
+        "iam",
+        "400",
+        "403",
+        "bucket"
+      ],
       "summary": "Official Google Cloud Storage guide for UBLA buckets: use Cloud IAM (`roles/storage.objectUser` / `objectCreator`) and remove all object ACL calls.",
       "steps": [
         "Check UBLA state: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"value(iamConfiguration.uniformBucketLevelAccess)\"",
@@ -91,9 +232,19 @@
       "id": "GCS-DOC-LOCK",
       "title": "Bucket Lock (Immutable Retention Policy) Verification",
       "component": "Cloud Storage (Bucket Lock)",
-      "applicableVersions": ["all"],
+      "applicableVersions": [
+        "all"
+      ],
       "status": "Official GCP Docs (cloud.google.com/storage/docs/bucket-lock)",
-      "keywords": ["bucket lock", "retention", "retentionpolicynotmet", "worm", "locked", "delete", "403"],
+      "keywords": [
+        "bucket lock",
+        "retention",
+        "retentionpolicynotmet",
+        "worm",
+        "locked",
+        "delete",
+        "403"
+      ],
       "summary": "Official GCS Bucket Lock policy: locked retention policies cannot be unlocked, reduced, or bypassed even by Google Cloud Support.",
       "steps": [
         "Inspect bucket lock: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(retentionPolicy)\"",
@@ -105,13 +256,112 @@
       "id": "GCS-DOC-AUTOCLASS",
       "title": "Autoclass & Storage Class Configuration",
       "component": "Cloud Storage (Autoclass)",
-      "applicableVersions": ["all"],
+      "applicableVersions": [
+        "all"
+      ],
       "status": "Official GCP Docs (cloud.google.com/storage/docs/autoclass)",
-      "keywords": ["autoclass", "lifecycle", "setstorageclass", "nearline", "coldline", "archive"],
+      "keywords": [
+        "autoclass",
+        "lifecycle",
+        "setstorageclass",
+        "nearline",
+        "coldline",
+        "archive"
+      ],
       "summary": "Autoclass automatically transitions objects between storage classes; manual SetStorageClass lifecycle rules are unsupported on Autoclass buckets.",
       "steps": [
         "Inspect Autoclass config: gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(autoclass,lifecycle)\"",
         "Update terminal class if needed: gcloud storage buckets update gs://<BUCKET_NAME> --enable-autoclass --autoclass-terminal-storage-class=ARCHIVE"
+      ]
+    },
+    {
+      "id": "PB-GCS-403",
+      "title": "GCS 403 Permission Denied Troubleshooting & Permissions (agent-only)",
+      "component": "Cloud Storage (Signed URLs / IAM / Retention)",
+      "applicableVersions": [
+        "All"
+      ],
+      "status": "Approved Playbook",
+      "keywords": [
+        "403",
+        "permission denied",
+        "signaturedoesnotmatch",
+        "iam",
+        "ubla",
+        "retention"
+      ],
+      "summary": "Check abuse verdicts first, then the frontend_result in the storage weblog; Storage specialization owns GCS 403s, not IAM.",
+      "steps": [
+        "Rule out an abuse verdict on the project.",
+        "Read frontend_result for the failing requests to separate signing, IAM and retention denials.",
+        "For UBLA buckets check for legacy basic roles / ACL assumptions and recreated ('zombie') service accounts."
+      ]
+    },
+    {
+      "id": "PB-GCS-RETENTION",
+      "title": "Retention Policies: Bucket Lock vs Object Retention Lock",
+      "component": "Cloud Storage (Bucket Lock)",
+      "applicableVersions": [
+        "All"
+      ],
+      "status": "Approved Playbook",
+      "keywords": [
+        "retention",
+        "permission denied",
+        "delete",
+        "locked",
+        "144",
+        "bucket lock"
+      ],
+      "summary": "PERMISSION_DENIED (code 144) on delete before retentionExpirationTime is expected on a locked bucket. A locked policy cannot be removed or reduced, by anyone.",
+      "steps": [
+        "Confirm isLocked and retentionPeriod with gcloud storage buckets describe.",
+        "Tell the customer which date each object becomes deletable; suggest a separate bucket for temp objects.",
+        "Never promise an unlock or override."
+      ]
+    },
+    {
+      "id": "PB-GCS-SOFT-DELETE",
+      "title": "Soft Delete – Listing & Restoring Objects (agent-only)",
+      "component": "Cloud Storage (Soft Delete & Object Recovery)",
+      "applicableVersions": [
+        "All",
+        "gcloud storage"
+      ],
+      "status": "Approved Playbook",
+      "keywords": [
+        "soft delete",
+        "soft-deleted",
+        "restore",
+        "no matches found",
+        "zsh",
+        "gcloud storage rm"
+      ],
+      "summary": "Quote wildcards, require gcloud >= 454.0.0 (object restore) / 500.0.0 (bucket restore), storage.objects.restore, synchronous restore below ~100K objects else --async.",
+      "steps": [
+        "gcloud storage ls 'gs://<BUCKET>/<PREFIX>/**' --soft-deleted",
+        "gcloud storage restore 'gs://<BUCKET>/<PREFIX>/**' --deleted-after-time=<ISO_TIME> [--async]",
+        "Check OP_DELETE_OBJECT / OP_RESTORE_OBJECT in the storage weblog."
+      ]
+    },
+    {
+      "id": "PB-GCS-RESTORE-POLICY",
+      "title": "Restore Policy & Restore Resources",
+      "component": "Cloud Storage (Soft Delete & Object Recovery)",
+      "applicableVersions": [
+        "All"
+      ],
+      "status": "Approved Playbook",
+      "keywords": [
+        "restore",
+        "accidentally",
+        "deleted",
+        "recover"
+      ],
+      "summary": "Customers self-serve Soft Delete restores; Support restores on their behalf only for a verified product bug.",
+      "steps": [
+        "Guide the customer through the restore commands.",
+        "Do not promise that Support will restore the data."
       ]
     }
   ],
@@ -123,7 +373,14 @@
       "version": "UBLA >90d Locked",
       "status": "Closed • Verified Resolution",
       "verifiedResolution": true,
-      "keywords": ["ubla", "predefinedacl", "400", "invalidargument", "iam", "objectuser"],
+      "keywords": [
+        "ubla",
+        "predefinedacl",
+        "400",
+        "invalidargument",
+        "iam",
+        "objectuser"
+      ],
       "summary": "Removed legacy predefinedAcl='bucketOwnerFullControl' from upload pipeline and granted roles/storage.objectUser at the bucket level.",
       "steps": [
         "Strip predefinedAcl from client upload options.",
@@ -137,10 +394,73 @@
       "version": "Legacy (<90d unlocked only)",
       "status": "Closed • Unverified / Fails After 90d",
       "verifiedResolution": false,
-      "keywords": ["gsutil", "uniformbucketlevelaccess", "acl", "ubla"],
+      "keywords": [
+        "gsutil",
+        "uniformbucketlevelaccess",
+        "acl",
+        "ubla"
+      ],
       "summary": "Disabling UBLA fails permanently once enabled for >90 days and leaves legacy ACLs in place.",
       "steps": [
         "Do NOT recommend disabling UBLA or using gsutil acl when UBLA is locked or Public Access Prevention is enforced."
+      ]
+    },
+    {
+      "id": "INC-6904",
+      "title": "Resolved: V4 Signed URL 403 after signBlob key rotation",
+      "component": "Cloud Storage (Signed URLs)",
+      "version": "V4",
+      "status": "Closed • Verified Resolution",
+      "verifiedResolution": true,
+      "keywords": [
+        "signaturedoesnotmatch",
+        "signed url",
+        "signblob",
+        "rotation",
+        "403"
+      ],
+      "summary": "URLs cached for 24h were signed with a rotated key; shortened cache TTL below the rotation window and re-signed on demand.",
+      "steps": [
+        "Sign URLs on demand (<= 15 min).",
+        "Do not cache signed URLs past the key rotation window."
+      ]
+    },
+    {
+      "id": "b/375200916",
+      "title": "Precedent: OLM age rule deleted live and noncurrent objects (isLive missing)",
+      "component": "Cloud Storage (Lifecycle)",
+      "version": "gcloud storage",
+      "status": "Closed • Verified Resolution",
+      "verifiedResolution": true,
+      "keywords": [
+        "deleted",
+        "lifecycle",
+        "restore",
+        "soft delete",
+        "accidentally"
+      ],
+      "summary": "An age-based lifecycle rule deleted both live and noncurrent objects; adding isLive: true scoped it to noncurrent versions. Deleted objects were restored from Soft Delete.",
+      "steps": [
+        "Add isLive: false/true to age conditions as intended.",
+        "Restore from Soft Delete within the retention window."
+      ]
+    },
+    {
+      "id": "INC-5520",
+      "title": "Unverified: 'Support cleared a locked retention policy' (incorrect, do not reuse)",
+      "component": "Cloud Storage (Bucket Lock)",
+      "version": "Legacy",
+      "status": "Closed • Resolution not verified",
+      "verifiedResolution": false,
+      "keywords": [
+        "retention",
+        "delete",
+        "permission denied",
+        "locked"
+      ],
+      "summary": "Old case notes claim Support cleared a locked retention policy. Locked policies cannot be cleared; the notes are wrong.",
+      "steps": [
+        "Do not reuse. Follow PB-GCS-RETENTION instead."
       ]
     }
   ]

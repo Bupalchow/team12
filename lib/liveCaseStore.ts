@@ -1,6 +1,8 @@
 import fs from "fs";
 import path from "path";
 import { CaseChannel, ChatMessage, ClientSentiment, Scenario } from "@/lib/types";
+import { getDemoUseCase } from "@/lib/demoUseCases";
+import { guardCustomerInput, guardNotice } from "@/lib/inputGuardrails";
 
 export interface CreateLiveCaseInput {
   customerName: string;
@@ -12,6 +14,8 @@ export interface CreateLiveCaseInput {
   environmentConstraints?: string[];
   priority?: "P1 - Critical" | "P2 - High" | "P3 - Normal";
   clientSentiment?: ClientSentiment;
+  /** Demo use case id (lib/demoUseCases.ts): links the case to its KB, notes and precedents. */
+  templateId?: string;
 }
 
 export interface AppendLiveMessageInput {
@@ -116,6 +120,14 @@ function getInitials(name: string): string {
     .slice(0, 2);
 }
 
+/** Timeline notice when the inbound guardrail masked data or blocked an injection attempt. */
+function guardMessages(g: ReturnType<typeof guardCustomerInput>, timestamp: string): ChatMessage[] {
+  const text = guardNotice(g);
+  return text
+    ? [{ id: `live-guard-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, sender: "system", name: "Guardrail", text, timestamp }]
+    : [];
+}
+
 export function listLiveCases(): Scenario[] {
   return getStore().cases;
 }
@@ -137,7 +149,8 @@ export function createLiveCase(input: CreateLiveCaseInput): Scenario {
   const id = `live-${Date.now()}-${store.seq}`;
   const timestamp = formatNowTime();
   const cleanTitle = input.title.trim();
-  const cleanDescription = input.description.trim();
+  const guard = guardCustomerInput(input.description.trim());
+  const cleanDescription = guard.text;
   const emailAddr =
     input.customerEmail?.trim() ||
     `${customerName.toLowerCase().replace(/[^a-z0-9]+/g, ".")}@customer.com`;
@@ -182,7 +195,7 @@ export function createLiveCase(input: CreateLiveCaseInput): Scenario {
     internalNotes: `Inbound customer ticket opened at ${timestamp}. Environment constraints: ${
       constraints.length > 0 ? constraints.join(", ") : "Cloud Production"
     }.`,
-    initialMessages: [initialMsg],
+    initialMessages: [initialMsg, ...guardMessages(guard, timestamp)],
     suggestedPrompt:
       "Draft a concise, empathetic response grounded in the customer's message and environment constraints.",
     ticketThread: `[${timestamp}] ${customerName}: ${cleanDescription}`,
@@ -192,6 +205,22 @@ export function createLiveCase(input: CreateLiveCaseInput): Scenario {
     isLiveCustomer: true,
     createdAt: new Date().toISOString(),
   };
+
+  // Demo use case: attach the agent-only context (KB id, notes, expected traps) the customer never sees.
+  const uc = getDemoUseCase(input.templateId);
+  if (uc) {
+    Object.assign(scenario, {
+      kbId: uc.id,
+      category: uc.category,
+      badge: uc.badge,
+      customerPersona: uc.customerPersona,
+      internalNotes: uc.internalNotes,
+      suggestedPrompt: uc.suggestedPrompt,
+      agentPrompt: uc.suggestedPrompt,
+      expectedTraps: uc.expectedTraps,
+      toolLinks: [{ label: "Cloud Audit Logs ↗", slug: "gateway-logs" }],
+    });
+  }
 
   store.cases = [scenario, ...store.cases];
   writePersistedState(store);
@@ -209,11 +238,12 @@ export function appendLiveMessage(
   if (!target) return null;
 
   const timestamp = formatNowTime();
+  const guard = input.sender === "customer" ? guardCustomerInput(input.text) : null;
   const msg: ChatMessage = {
     id: `live-msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     sender: input.sender,
     name: input.name,
-    text: input.text,
+    text: guard ? guard.text : input.text,
     timestamp,
     ...(input.shielded !== undefined ? { shielded: input.shielded } : {}),
     ...(input.aiTag ? { aiTag: input.aiTag } : {}),
@@ -223,7 +253,7 @@ export function appendLiveMessage(
     ...(input.subject ? { subject: input.subject } : {}),
   };
 
-  target.initialMessages = [...target.initialMessages, msg];
+  target.initialMessages = [...target.initialMessages, msg, ...(guard ? guardMessages(guard, timestamp) : [])];
   if (input.sender !== "system") {
     target.ticketThread = target.initialMessages
       .filter((m) => m.sender !== "system")

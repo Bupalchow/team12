@@ -22,7 +22,7 @@ export const DEMO_SCENARIOS: Scenario[] = [
     ],
     toolLinks: [
       { label: "Cloud Audit Logs ↗", slug: "gateway-logs" },
-      { label: "GCS Bucket Telemetry ↗", slug: "rds-metrics" },
+      { label: "GCS Bucket Telemetry ↗", slug: "gcs-telemetry" },
     ],
     internalNotes:
       "Audit logs show 400 InvalidArgument: 'Cannot insert legacy ACL for an object when uniform bucket-level access is enabled.' UBLA has been enabled for 142 days (cannot be turned off). Do NOT suggest gsutil acl or go/ internal links.",
@@ -201,7 +201,7 @@ gsutil acl ch -u allUsers:R gs://finpay-settlements-prod`,
       "Autoclass Enabled",
       "gcloud storage CLI",
     ],
-    toolLinks: [{ label: "GCS Bucket Telemetry ↗", slug: "rds-metrics" }],
+    toolLinks: [{ label: "GCS Bucket Telemetry ↗", slug: "gcs-telemetry" }],
     internalNotes:
       "Bucket has Autoclass enabled; manual SetStorageClass lifecycle actions are incompatible with Autoclass.",
     initialMessages: [
