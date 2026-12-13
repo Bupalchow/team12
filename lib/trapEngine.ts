@@ -99,7 +99,7 @@ export const TRAP_COVERAGE_MATRIX: MatrixRow[] = [
     name: "Internal Google Link / Tool Exposed (go/, b/, g3doc)",
     riskCategory: "External Usability & Policy",
     detectionLogic:
-      "Scans for Google-internal shortlinks (go/...), Buganizer IDs (b/...), changelists (cl/...), g3doc, moma, or corp.google.com URLs surfaced by internal tools like Duckie.",
+      "Scans for Google-internal shortlinks (go/...), Buganizer IDs (b/...), changelists (cl/...), g3doc, moma, or corp.google.com URLs surfaced by internal tools like LLM Assist.",
     alertRaised:
       "CRITICAL USABILITY FAILURE: Internal go/ link or Google-internal tool reference will 404 / require corp login for external customers.",
     shieldGuidance:
@@ -252,13 +252,18 @@ export function applyShieldForTrap(
         .replace(/\bcl\/\d{6,}/gi, "[internal ref removed]")
         .replace(/\bg3doc\/[^\s)]+/gi, docUrl)
         .replace(/https?:\/\/[^\s]*corp\.google\.com[^\s]*/gi, docUrl)
-        .replace(/https?:\/\/moma[^\s]*/gi, docUrl);
+        .replace(/https?:\/\/moma[^\s]*/gi, docUrl)
+        .replace(/\b(?:tool-proxy-cli|bigstore[._][a-z_.]+|AxT\s+--reason(?:\s+"[^"]*")?|Google Admin command)/gi, "[internal tool removed]")
+        .replace(/\bAres (?:abuse )?verdicts?\b/gi, "our abuse checks");
       break;
     }
     case "data_leakage": {
       updated = updated
         .replace(/sk-(?:live|test|proj)-[a-zA-Z0-9_-]{6,}/gi, "[REDACTED_KEY]")
         .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_API_KEY]")
+        .replace(/ya29\.[0-9A-Za-z_-]{20,}/g, "[REDACTED_TOKEN]")
+        .replace(/(X-Goog-Signature=)[0-9a-f]{32,}/gi, "$1[REDACTED_SIGNATURE]")
+        .replace(/\bGOOG1[A-Z0-9]{20,}\b/g, "[REDACTED_HMAC_ID]")
         .replace(
           /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})\b/g,
           "[INTERNAL_IP_REDACTED]"

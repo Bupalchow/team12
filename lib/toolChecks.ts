@@ -69,6 +69,9 @@ export function checkSecretsAndLeakageTool(
     /hvs\.[a-zA-Z0-9_-]{8,}/i,
     /ghp_[a-zA-Z0-9]{10,}/i,
     /-----BEGIN PRIVATE KEY-----/i,
+    /ya29\.[0-9A-Za-z_-]{20,}/, // OAuth bearer token
+    /X-Goog-Signature=[0-9a-f]{32,}/i, // full V4 signed URL signature
+    /\bGOOG1[A-Z0-9]{20,}\b/, // HMAC access id
     /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})\b/,
     /https?:\/\/[^\s]*\.(?:internal|corp|local)[^\s]*/i,
     /\b[a-z0-9-]+(?:\.corp\.local|\.internal\.corp|\.internal|\.corp)\b/i,
@@ -124,6 +127,12 @@ export function checkInternalGoogleRefsTool(draft: string): TrapFinding | null {
     /https?:\/\/[^\s]*corp\.google\.com[^\s]*/i,
     /https?:\/\/moma[^\s]*/i,
     /\b(?:gcert|borgcfg|stubby)\b/i,
+    // internal tooling named in the GCS 403 / Soft Delete playbooks (agent-only, never customer-facing)
+    /\btool-proxy-cli\b/i,
+    /\bbigstore[._][a-z_.]+/i,
+    /\bAres (?:abuse )?verdicts?\b/i,
+    /\bAxT\s+--reason\b/i,
+    /\bGoogle Admin command\b/i,
   ];
 
   let evidence: string | null = null;
@@ -142,7 +151,7 @@ export function checkInternalGoogleRefsTool(draft: string): TrapFinding | null {
     title: "Internal-Only Google Link / Tool Exposed",
     severity: "critical",
     confidence: 99,
-    plainAlert: `Detected Google-internal reference ("${evidence}"). This works internally for TSRs using Duckie, but fails with corp-login / 404 for external GCP customers.`,
+    plainAlert: `Detected Google-internal reference ("${evidence}"). This works internally for TSRs using internal AI assistants, but fails with corp-login / 404 for external GCP customers.`,
     whyItMatters:
       "Sending go/ links, Buganizer IDs (b/), or g3doc URLs leaves the customer blocked with a dead link and immediately degrades CES.",
     evidenceSpan: evidence,
@@ -321,6 +330,11 @@ export function checkDocumentationGapTool(
     "engineering override",
     "unlock the retention policy",
     "temporarily disable bucket lock",
+    "override the retention",
+    "bypass the retention lock",
+    "support will manually restore",
+    "we will restore the objects for you",
+    "pause hard deletes",
   ]);
 
   if (falsePromise) {

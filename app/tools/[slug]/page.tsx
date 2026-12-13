@@ -11,7 +11,7 @@ const TOOL_CONTENT: Record<
     logs: string[];
   }
 > = {
-  "rds-metrics": {
+  "gcs-telemetry": {
     title: "GCS Bucket Telemetry & Policy Inspector",
     subtitle: "storage.googleapis.com • UBLA & Bucket Lock State",
     status: "Policy Enforced",

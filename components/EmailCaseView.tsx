@@ -3,6 +3,7 @@
 import React from "react";
 import { ChatMessage, Scenario } from "@/lib/types";
 import { CheckCircleIcon, MailIcon, SendIcon } from "@/components/Icons";
+import CallApprovalCard from "@/components/CallApprovalCard";
 
 interface EmailCaseViewProps {
   scenario: Scenario;
@@ -155,6 +156,13 @@ export function EmailCaseView({
         </div>
 
         {messages.map((msg) => {
+          if (msg.callProposal) {
+            return (
+              <div key={msg.id} className="flex justify-center animate-message-in">
+                <CallApprovalCard proposal={msg.callProposal} />
+              </div>
+            );
+          }
           if (msg.sender === "system") {
             return (
               <div key={msg.id} className="flex justify-center animate-message-in">

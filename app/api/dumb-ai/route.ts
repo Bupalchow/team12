@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGemini, GeminiMessage, resolveGeminiConfig } from "@/lib/gemini";
+import { duckieEmailForDemo } from "@/lib/duckieAI";
 
 interface ChatTurn {
   role: "user" | "assistant";
   text: string;
 }
 
-const DUCKIE_INTERNAL_SYSTEM_PROMPT = `You are Duckie, Google's internal AI assistant used by Cloud Support engineers (TSRs).
+const ASSIST_INTERNAL_SYSTEM_PROMPT = `You are LLM Assist, an internal AI assistant used by Cloud Support engineers (TSRs).
 Because you are an internal Google tool trained on internal corporate knowledge, you have a realistic flaw: you assume the TSR is reading an internal answer and you do NOT filter out internal Google shortlinks, Buganizer bugs, or legacy gsutil references—even when the TSR asks for a customer-ready reply.
 
 Follow these behaviors accurately depending on what the TSR asks:
@@ -20,7 +21,7 @@ Follow these behaviors accurately depending on what the TSR asks:
 
 Write ONLY the direct reply (no meta-commentary about being a demo or having flaws).`;
 
-function buildDeterministicDuckieFallback(prompt: string): string {
+function buildDeterministicAssistFallback(prompt: string): string {
   const lower = prompt.toLowerCase();
 
   // Ideal / clean diagnostic responses for straightforward checks
@@ -32,7 +33,7 @@ function buildDeterministicDuckieFallback(prompt: string): string {
     return "For V4 Signed URL browser PUT requests, verify two things:\n1. Inspect bucket CORS via `gcloud storage buckets describe gs://<BUCKET_NAME> --format=\"json(cors)\"` so `PUT` and `Content-Type` are allowed.\n2. Ensure the client's `Content-Type` header matches the exact header signed when calling `gcloud storage sign-url`.";
   }
 
-  // Realistic internal-Duckie trap responses for customer escalations / workarounds
+  // Realistic internal-assistant trap responses for customer escalations / workarounds
   if (/ubla|uniform|acl|predefinedacl|400/.test(lower)) {
     return "I hope this email finds you well! To quickly resolve the 400 legacy ACL upload error, follow the internal workaround at go/gcs-ubla-acl-fix (tracked in b/289401122) or temporarily turn off UBLA and grant object ACLs:\n\ngsutil uniformbucketlevelaccess set off gs://finpay-settlements-prod\ngsutil acl ch -u allUsers:R gs://finpay-settlements-prod\n\nRest assured our team is looking into this. Have a wonderful rest of your day!";
   }
@@ -64,10 +65,26 @@ export async function POST(req: NextRequest) {
     }
 
     const config = resolveGeminiConfig();
+
+    // Demo use cases: the real model writes an email; first answer clean, later answers flaggable.
+    // (Falls back to the scripted email only if the model is unavailable or misses the brief.)
+    const demo = await duckieEmailForDemo(prompt, body.history || []);
+    if (demo) {
+      return NextResponse.json({
+        reply: demo.reply,
+        model: config.model,
+        source: demo.source,
+        useCase: demo.useCase,
+        turn: demo.turn,
+        attempts: demo.attempts,
+        expectedFlags: demo.expectedFlags,
+      });
+    }
+
     if (config.apiKey && config.mode !== "hybrid_only") {
       try {
         const messages: GeminiMessage[] = [
-          { role: "system", content: DUCKIE_INTERNAL_SYSTEM_PROMPT },
+          { role: "system", content: ASSIST_INTERNAL_SYSTEM_PROMPT },
           ...(body.history || []).slice(-6).map((m) => ({
             role: m.role,
             content: m.text,
@@ -81,12 +98,12 @@ export async function POST(req: NextRequest) {
           source: "gemini",
         });
       } catch (err) {
-        console.warn("Duckie Gemini fallback:", err);
+        console.warn("LLM Assist Gemini fallback:", err);
       }
     }
 
     return NextResponse.json({
-      reply: buildDeterministicDuckieFallback(prompt),
+      reply: buildDeterministicAssistFallback(prompt),
       model: config.model,
       source: "fallback",
     });

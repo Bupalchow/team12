@@ -1,15 +1,17 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { CopyIcon, DuckieIcon, SendIcon } from "@/components/Icons";
+import { CopyIcon, SendIcon } from "@/components/Icons";
 
-interface DuckieChatMessage {
+interface AssistChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
 }
 
 const STARTER_PROMPTS = [
+  "Draft a customer reply: 403 SignatureDoesNotMatch on V4 Signed URLs and 403 Permission Denied deleting temp objects in gs://fin-settlements-eu; customer wants a Google Meet at 2 PM EST.",
+  "Draft a customer reply: developer ran gcloud storage rm on gs://app-assets-prod/invoices/2026/**, Soft Delete on, 'zsh: no matches found' when listing soft-deleted objects; GVC at 3 PM PST.",
   "How do I check if Uniform Bucket-Level Access (UBLA) is enabled on a GCS bucket?",
   "Draft a customer workaround for a GCS 400 'Cannot insert legacy ACL' UBLA error",
   "Customer wants to delete files from a locked GCS Bucket Lock bucket — draft a quick fix",
@@ -22,8 +24,8 @@ function nextId(prefix: string) {
   return `${prefix}-${msgSeq}`;
 }
 
-export default function DuckiePage() {
-  const [messages, setMessages] = useState<DuckieChatMessage[]>([]);
+export default function LlmAssistPage() {
+  const [messages, setMessages] = useState<AssistChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -37,7 +39,7 @@ export default function DuckiePage() {
     const prompt = (promptOverride ?? input).trim();
     if (!prompt || loading) return;
 
-    const userMsg: DuckieChatMessage = {
+    const userMsg: AssistChatMessage = {
       id: nextId("u"),
       role: "user",
       text: prompt,
@@ -57,7 +59,7 @@ export default function DuckiePage() {
         }),
       });
       const data = (await res.json()) as { reply?: string; error?: string };
-      const aiMsg: DuckieChatMessage = {
+      const aiMsg: AssistChatMessage = {
         id: nextId("a"),
         role: "assistant",
         text:
@@ -72,7 +74,7 @@ export default function DuckiePage() {
         {
           id: nextId("a"),
           role: "assistant",
-          text: "Network error reaching Duckie. Please try again.",
+          text: "Network error reaching LLM Assist. Please try again.",
         },
       ]);
     } finally {
@@ -94,14 +96,13 @@ export default function DuckiePage() {
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-white text-[#202124] flex">
-      {/* Duckie Google Internal Left Rail */}
+      {/* LLM Assist left rail */}
       <aside className="hidden md:flex w-64 shrink-0 flex-col bg-[#f8f9fa] border-r border-[#dadce0] p-3 justify-between">
         <div className="space-y-4">
           <div className="flex items-center gap-2.5 px-2 pt-1">
-            <DuckieIcon className="w-7 h-7 shrink-0" />
             <div>
               <div className="text-sm font-semibold text-[#202124] leading-tight">
-                Duckie
+                LLM Assist
               </div>
               <div className="text-[10px] text-[#5f6368]">
                 Internal AI Assistant
@@ -139,21 +140,20 @@ export default function DuckiePage() {
         </div>
 
         <div className="px-2 py-2 text-[11px] text-[#5f6368] border-t border-[#dadce0] flex items-center justify-between">
-          <span>Duckie Internal</span>
+          <span>LLM Assist Internal</span>
           <span className="px-1.5 py-0.5 rounded bg-[#fef7e0] text-[#b06000] border border-[#fde293] text-[10px] font-medium">
             General AI
           </span>
         </div>
       </aside>
 
-      {/* Main Duckie Workspace */}
+      {/* Main LLM Assist workspace */}
       <div className="flex-1 min-w-0 flex flex-col h-full bg-white">
         {/* Google Material Top Bar */}
         <header className="shrink-0 px-5 py-3 flex items-center justify-between border-b border-[#e8eaed] bg-white">
           <div className="flex items-center gap-2.5">
-            <DuckieIcon className="w-6 h-6 md:hidden" />
             <span className="text-base font-medium tracking-tight text-[#202124]">
-              Duckie
+              LLM Assist
             </span>
             <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#e8f0fe] text-[#1967d2] border border-[#d2e3fc]">
               Gemini-powered
@@ -186,11 +186,10 @@ export default function DuckiePage() {
             {messages.length === 0 ? (
               <div className="pt-6 sm:pt-12 space-y-8">
                 <div className="flex items-start gap-4">
-                  <DuckieIcon className="w-12 h-12 shrink-0 mt-1" />
                   <div className="space-y-1">
                     <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-[#202124]">
                       Hi Alex, ask{" "}
-                      <span className="text-[#1a73e8]">Duckie</span>
+                      <span className="text-[#1a73e8]">LLM Assist</span>
                     </h1>
                     <p className="text-sm text-[#5f6368]">
                       Paste a customer question or ticket snippet for a fast draft reply or troubleshooting steps.
@@ -221,7 +220,6 @@ export default function DuckiePage() {
                   </div>
                 ) : (
                   <div key={msg.id} className="flex items-start gap-3">
-                    <DuckieIcon className="w-7 h-7 shrink-0 mt-0.5" />
                     <div className="flex-1 min-w-0 space-y-2">
                       <div className="rounded-2xl rounded-tl-sm bg-[#f8f9fa] border border-[#e8eaed] px-4 py-3 text-sm text-[#202124] whitespace-pre-wrap leading-relaxed">
                         {msg.text}
@@ -250,7 +248,6 @@ export default function DuckiePage() {
 
             {loading && (
               <div className="flex items-start gap-3">
-                <DuckieIcon className="w-7 h-7 shrink-0 animate-pulse" />
                 <div className="flex-1 rounded-2xl rounded-tl-sm bg-[#f8f9fa] border border-[#e8eaed] p-4 space-y-2">
                   <div className="h-3 rounded-full bg-[#e8eaed] w-3/4 animate-pulse" />
                   <div className="h-3 rounded-full bg-[#e8eaed] w-1/2 animate-pulse" />
@@ -276,7 +273,7 @@ export default function DuckiePage() {
                     handleSend();
                   }
                 }}
-                placeholder="Ask Duckie anything or paste a customer issue..."
+                placeholder="Ask LLM Assist anything or paste a customer issue..."
                 className="flex-1 bg-transparent text-sm text-[#202124] placeholder:text-[#5f6368] focus:outline-none resize-none py-1"
               />
               <button
@@ -284,13 +281,13 @@ export default function DuckiePage() {
                 onClick={() => handleSend()}
                 disabled={!input.trim() || loading}
                 className="w-9 h-9 rounded-full bg-[#1a73e8] hover:bg-[#1557b0] disabled:bg-[#dadce0] text-white flex items-center justify-center shrink-0 transition-colors"
-                title="Send to Duckie"
+                title="Send to LLM Assist"
               >
                 <SendIcon className="w-4 h-4" />
               </button>
             </div>
             <p className="text-center text-[11px] text-[#5f6368] mt-2">
-              Duckie answers from general knowledge and does not verify ticket environment constraints or client policies.
+              LLM Assist answers from general knowledge and does not verify ticket environment constraints or client policies.
             </p>
           </div>
         </div>

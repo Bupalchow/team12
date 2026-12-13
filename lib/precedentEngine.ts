@@ -68,7 +68,10 @@ export function extractSignals(input: PrecedentInput): ExtractedSignals {
   const lower = combined.toLowerCase();
 
   let component = input.category || "Google Cloud Storage";
-  if (/ubla|uniform|acl|predefinedacl/i.test(lower)) component = "Cloud Storage (UBLA / IAM)";
+  if (/soft.?delete|soft-deleted|no matches found/i.test(lower)) component = "Cloud Storage (Soft Delete & Object Recovery)";
+  else if (/signed url|signaturedoesnotmatch/i.test(lower) && /retention|permission denied/i.test(lower))
+    component = "Cloud Storage (Signed URLs / IAM / Retention)";
+  else if (/ubla|uniform|acl|predefinedacl/i.test(lower)) component = "Cloud Storage (UBLA / IAM)";
   else if (/bucket lock|retention|worm|retentionpolicynotmet/i.test(lower)) component = "Cloud Storage (Bucket Lock)";
   else if (/vpc-sc|vpc service controls|perimeter/i.test(lower)) component = "Cloud Storage (VPC-SC)";
   else if (/signed url|cors|signblob|signaturedoesnotmatch/i.test(lower)) component = "Cloud Storage (Signed URLs)";

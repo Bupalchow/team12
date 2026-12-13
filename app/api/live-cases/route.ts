@@ -91,6 +91,7 @@ export async function POST(req: NextRequest) {
       environmentConstraints?: string[];
       priority?: "P1 - Critical" | "P2 - High" | "P3 - Normal";
       clientSentiment?: ClientSentiment;
+      templateId?: string;
       sender?: "customer" | "tsr" | "system";
       name?: string;
       text?: string;
@@ -120,6 +121,7 @@ export async function POST(req: NextRequest) {
         environmentConstraints: body.environmentConstraints,
         priority: body.priority,
         clientSentiment: body.clientSentiment,
+        templateId: body.templateId,
       });
 
       return NextResponse.json({ ok: true, case: created }, { status: 201 });

@@ -157,20 +157,3 @@ export function MessageSquareIcon({ className = "w-5 h-5" }: IconProps) {
     </svg>
   );
 }
-
-export function DuckieIcon({ className = "w-6 h-6" }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="16" cy="16" r="15" fill="#FEF7E0" stroke="#FBBC04" strokeWidth="1.5" />
-      <path
-        d="M9.5 18.5C9.5 15.2 11.8 13.5 13.8 13.5C13.3 12.7 13 11.7 13 10.6C13 7.9 15.1 6 17.8 6C20.3 6 22.3 7.8 22.3 10.2C22.3 11.1 22 11.9 21.5 12.5L24.5 13.2C25 13.3 25.1 14 24.6 14.3L21.9 15.7C22.4 16.6 22.7 17.6 22.7 18.7C22.7 22.4 19.7 25 15.8 25C11.9 25 9.5 22.2 9.5 18.5Z"
-        fill="#FBBC04"
-      />
-      <path
-        d="M21.5 12.5L24.5 13.2C25 13.3 25.1 14 24.6 14.3L21.9 15.7C21.3 14.7 21.2 13.4 21.5 12.5Z"
-        fill="#EA4335"
-      />
-      <circle cx="19" cy="9.5" r="1.1" fill="#1F1F1F" />
-    </svg>
-  );
-}

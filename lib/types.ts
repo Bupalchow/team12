@@ -27,6 +27,41 @@ export interface ChatMessage {
   fromEmail?: string;
   toEmail?: string;
   cc?: string;
+  /** Customer asked for a call: pending TSR approval (rendered as an approval card). */
+  callProposal?: CallProposal;
+}
+
+export interface TimeSlot {
+  startISO: string;
+  endISO: string;
+}
+
+/** A customer call request awaiting TSR approval. Nothing is booked or mailed until approved. */
+export interface CallProposal {
+  ticketId: string;
+  customerName: string;
+  customerEmail?: string;
+  subject: string;
+  quote: string;
+  requestedStartISO: string;
+  requestedEndISO: string;
+  tsrEmail: string;
+  /** true = free, false = busy at the requested time, null = calendar could not be read */
+  tsrFree: boolean | null;
+  conflicts: TimeSlot[];
+  suggestedSlots: TimeSlot[];
+  calendarNote?: string;
+  cc: string[];
+  timeZone: string;
+  /** Zone the customer named ("2 PM EST"), when it differs from the business zone */
+  customerTimeZone?: string;
+  customerTzLabel?: string;
+  /** Requested slot inside the TSR's shift? If not, a regional reassignment is recommended. */
+  withinShift: boolean;
+  shiftLabel: string;
+  /** Meet invite agenda for this kind of case (from the KB) */
+  agenda?: string[];
+  caseStatusHint?: string;
 }
 
 export interface TrapFinding {
@@ -80,6 +115,10 @@ export interface StorageKnowledgeKB {
     policyId: string;
     rules: string[];
   };
+  /** Agenda put on the Meet invite when a call is booked for this kind of case. */
+  callAgenda?: string[];
+  /** Vector case status to set once the call is booked (WOCR / IPGS) and why. */
+  caseStatusHint?: string;
 }
 
 export interface ExtractedDetails {
@@ -125,6 +164,8 @@ export interface Scenario {
   expectedTraps: TrapId[];
   isLiveCustomer?: boolean;
   createdAt?: string;
+  /** Knowledge-base scenario id (gcpStorageKnowledge.json) when it differs from `id` (e.g. live demo cases). */
+  kbId?: string;
 }
 
 export interface AnalysisResult {

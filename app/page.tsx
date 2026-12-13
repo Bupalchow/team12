@@ -29,6 +29,9 @@ import {
   ShieldIcon,
 } from "@/components/Icons";
 import { EmailCaseView } from "@/components/EmailCaseView";
+import CallApprovalCard from "@/components/CallApprovalCard";
+import type { CallProposal } from "@/lib/types";
+import { fmtDateTime } from "@/lib/tz";
 import { GovernanceChecklistCard } from "@/components/GovernanceChecklistCard";
 import { PrecedentFinderWidget } from "@/components/PrecedentFinderWidget";
 
@@ -148,6 +151,8 @@ export default function HomePage() {
     | null
   >(null);
   const currentMessages = messagesByTicket[activeScenario.id] || [];
+  // No support reply on this case yet: the next one is the onboarding message.
+  const isFirstTsrReply = !currentMessages.some((m) => m.sender === "tsr");
 
   async function refreshCesWithAI(
     sc: Scenario,
@@ -173,7 +178,7 @@ export default function HomePage() {
         body: JSON.stringify({
           action: "analyze_ces",
           input: {
-            scenarioId: sc.id,
+            scenarioId: sc.kbId || sc.id,
             ticketThread: thread,
             agentPrompt: "",
             draft: latestSender === "tsr" ? latestMessage : "",
@@ -186,10 +191,48 @@ export default function HomePage() {
             hasTsrResponded,
             trapsDetected,
             wasVerified,
+            ticketId: sc.ticketId,
+            customerName: sc.customerName,
+            customerEmail: sc.customerEmail,
+            caseTitle: sc.title,
           },
         }),
       });
-      const data = (await res.json()) as CesAssessment;
+      const data = (await res.json()) as CesAssessment & {
+        callback?: { requested?: boolean; scheduled?: boolean; pendingApproval?: boolean; proposal?: CallProposal; note?: string };
+      };
+      if (data.callback?.pendingApproval && data.callback.proposal) {
+        // Human in the loop: the TSR approves (or picks a suggested slot) before anything is booked or mailed.
+        const proposal = data.callback.proposal;
+        setMessagesByTicket((prev) => ({
+          ...prev,
+          [sc.id]: [
+            ...(prev[sc.id] || []),
+            {
+              id: `callback-${Date.now()}`,
+              sender: "system",
+              name: "Call Scheduler",
+              text: `Customer asked for a call at ${fmtDateTime(proposal.requestedStartISO)}. Awaiting TSR approval.`,
+              timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+              callProposal: proposal,
+            },
+          ],
+        }));
+      } else if (data.callback?.requested && !data.callback.scheduled && data.callback.note !== "already handled") {
+        setMessagesByTicket((prev) => ({
+          ...prev,
+          [sc.id]: [
+            ...(prev[sc.id] || []),
+            {
+              id: `callback-err-${Date.now()}`,
+              sender: "system",
+              name: "Call Scheduler",
+              text: `Customer asked for a call but it could not be prepared: ${data.callback?.note || "unknown error"}`,
+              timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            },
+          ],
+        }));
+      }
       if (typeof data.score === "number") {
         const hasFollowUp =
           hasTsrResponded ||
@@ -237,8 +280,10 @@ export default function HomePage() {
           const prevLastId = lastLiveMsgIdRef.current[c.id];
           if (lastMsg && prevLastId !== lastMsg.id) {
             lastLiveMsgIdRef.current[c.id] = lastMsg.id;
-            if (lastMsg.sender === "customer") {
-              newCustomerMessages.push({ caseObj: c, text: lastMsg.text });
+            // A guardrail notice may follow the customer message: look past system entries.
+            const lastHuman = [...incoming].reverse().find((m) => m.sender !== "system");
+            if (lastHuman?.sender === "customer") {
+              newCustomerMessages.push({ caseObj: c, text: lastHuman.text });
             }
           }
         }
@@ -527,7 +572,7 @@ export default function HomePage() {
         body: JSON.stringify({
           action: "draft",
           input: {
-            scenarioId: activeScenario.id,
+            scenarioId: activeScenario.kbId || activeScenario.id,
             ticketThread: buildThreadText(currentMessages),
             agentPrompt: optionalNote.trim(),
             draft: activeScenario.initialDraft,
@@ -652,7 +697,7 @@ export default function HomePage() {
     }
   }
 
-  async function deliverMessage(textToSend: string, wasClean: boolean) {
+  async function deliverMessage(textToSend: string, wasClean: boolean, isOnboarding = false) {
     const ticketId = activeScenario.id;
     const scenario = activeScenario;
 
@@ -687,10 +732,10 @@ export default function HomePage() {
     setReviewWarning(null);
 
     // Update CES immediately based on whether the delivered reply had traps or was verified
-    const sentEval = wasClean
+    const sentEval = wasClean || isOnboarding
       ? null
       : analyzeWithTrapEngine({
-          scenarioId: ticketId,
+          scenarioId: scenario.kbId || ticketId,
           ticketThread: buildThreadText(currentMessages),
           agentPrompt: optionalNote.trim(),
           draft: textToSend,
@@ -706,23 +751,23 @@ export default function HomePage() {
         cesScoreRef.current[ticketId] ??
         prev[ticketId]?.score ??
         getInitialCesForSentiment(scenario.clientSentiment);
-      const nextCes = evaluateTsrMessageCes(
-        cur,
-        sentEval?.traps || [],
-        wasClean
-      );
+      const nextCes = isOnboarding
+        ? { score: cur, delta: 0, reason: "Onboarding message, not scored" }
+        : evaluateTsrMessageCes(cur, sentEval?.traps || [], wasClean);
       cesScoreRef.current[ticketId] = nextCes.score;
       return { ...prev, [ticketId]: nextCes };
     });
 
-    refreshCesWithAI(
-      scenario,
-      nextMsgs,
-      "tsr",
-      textToSend,
-      sentEval?.traps || [],
-      wasClean
-    );
+    if (!isOnboarding) {
+      refreshCesWithAI(
+        scenario,
+        nextMsgs,
+        "tsr",
+        textToSend,
+        sentEval?.traps || [],
+        wasClean
+      );
+    }
 
     if (scenario.isLiveCustomer) {
       await fetch("/api/live-cases", {
@@ -891,7 +936,7 @@ export default function HomePage() {
       body: JSON.stringify({
         action: "analyze",
         input: {
-          scenarioId: ticketId,
+          scenarioId: activeScenario.kbId || ticketId,
           ticketThread: buildThreadText(currentMessages),
           agentPrompt: optionalNote.trim(),
           draft: draftText,
@@ -952,6 +997,13 @@ export default function HomePage() {
   async function handleSendToCustomer() {
     const textToSend = composerText.trim();
     if (!textToSend) return;
+
+    // The first reply on a case is onboarding (greeting, ownership, what happens next):
+    // it is never checked, blocked or scored.
+    if (isFirstTsrReply) {
+      await deliverMessage(textToSend, false, true);
+      return;
+    }
 
     // If TSR toggled GuardianGate checks OFF, send immediately without blocking
     if (!checksEnabled) {
@@ -1109,7 +1161,7 @@ export default function HomePage() {
                   type="text"
                   value={newCaseEnv}
                   onChange={(e) => setNewCaseEnv(e.target.value)}
-                  placeholder="Environment / Version (e.g. Gateway v4.2, EKS 1.30)"
+                  placeholder="Environment / Version (e.g. Cloud Storage, gcloud CLI 500.0.0)"
                   className="rounded border border-[#dddbda] bg-white px-2.5 py-1.5 text-xs text-[#181818] focus:outline-none focus:border-[#0176d3]"
                 />
               </div>
@@ -1369,6 +1421,13 @@ export default function HomePage() {
           </div>
 
           {currentMessages.map((msg) => {
+            if (msg.callProposal) {
+              return (
+                <div key={msg.id} className="flex justify-center animate-message-in">
+                  <CallApprovalCard proposal={msg.callProposal} />
+                </div>
+              );
+            }
             if (msg.sender === "system") {
               return (
                 <div key={msg.id} className="flex justify-center animate-message-in">
@@ -1507,6 +1566,8 @@ export default function HomePage() {
                   <CheckCircleIcon className="w-3.5 h-3.5" />
                   Reply ready to send
                 </span>
+              ) : isFirstTsrReply ? (
+                <span className="text-[#706e6b]">First reply: onboarding, sent without checks</span>
               ) : (
                 <span>Enter to send</span>
               )}
@@ -1576,7 +1637,7 @@ export default function HomePage() {
                       className={`w-1.5 h-1.5 rounded-full ${cesBadgeStyle.dot}`}
                     />
                     <span>
-                      CES: {ces.score}%
+                      QA: {ces.score}%
                       {cesAnalyzingByTicket[activeScenario.id] ? " • AI" : ""}
                     </span>
                     {hasInteraction &&
@@ -1631,12 +1692,6 @@ export default function HomePage() {
               </div>
             );
           })()}
-
-          {!checksEnabled && (
-            <div className="rounded border border-[#f5d576] bg-[#fef7e0] px-2.5 py-1.5 text-[11px] text-[#8c6800] font-medium animate-panel-in">
-              Governance checks are turned OFF — messages will send directly without trap/leak verification.
-            </div>
-          )}
 
           <div className="flex gap-1.5">
             <input

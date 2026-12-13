@@ -8,6 +8,15 @@ import {
 } from "@/lib/cesAnalyzer";
 import { callGemini, resolveGeminiConfig } from "@/lib/gemini";
 import { GatewayConfig, TrapFinding } from "@/lib/types";
+import {
+  CallbackResult,
+  approveCustomerCallback,
+  detectCallbackFallback,
+  proposeCustomerCallback,
+  reassignCustomerCallback,
+} from "@/lib/callbackSchedule";
+import { APP_TZ, isoWithOffset } from "@/lib/tz";
+import { isPromptInjection } from "@/lib/inputGuardrails";
 
 interface GuardianRequestBody {
   action:
@@ -17,7 +26,22 @@ interface GuardianRequestBody {
     | "test_connection"
     | "simulate_customer"
     | "extract_details"
-    | "summarize_details";
+    | "summarize_details"
+    | "approve_callback"
+    | "reassign_callback";
+  /** approve_callback: the slot the TSR approved; reassign_callback: the out-of-shift request */
+  callback?: {
+    ticketId: string;
+    customerName: string;
+    customerEmail?: string;
+    subject: string;
+    quote: string;
+    startISO: string;
+    approvedBy?: string;
+    agenda?: string[];
+    customerTimeZone?: string;
+    shiftLabel?: string;
+  };
   input?: AnalyzeInput & {
     customerName?: string;
     customerRole?: string;
@@ -27,11 +51,41 @@ interface GuardianRequestBody {
     previousCes?: number;
     latestSender?: "customer" | "tsr";
     latestMessage?: string;
+    ticketId?: string;
+    customerEmail?: string;
+    caseTitle?: string;
     hasTsrResponded?: boolean;
     trapsDetected?: TrapFinding[];
     wasVerified?: boolean;
   };
   config?: Partial<GatewayConfig>;
+}
+
+/** Customer asked for a call: build a TSR approval request (calendar checked, nothing booked yet). Never blocks CES scoring. */
+async function handleCallback(
+  input: NonNullable<GuardianRequestBody["input"]>,
+  sender: "customer" | "tsr",
+  message: string,
+  detected: { quote: string; startISO?: string | null } | null
+): Promise<CallbackResult | undefined> {
+  if (sender !== "customer" || !detected || !input.ticketId) return undefined;
+  try {
+    const kb = getScenarioKB(input.scenarioId);
+    return await proposeCustomerCallback({
+      agenda: kb?.callAgenda,
+      caseStatusHint: kb?.caseStatusHint,
+      ticketId: input.ticketId,
+      customerName: input.customerName || "Customer",
+      customerEmail: input.customerEmail,
+      subject: input.caseTitle || input.ticketId,
+      message,
+      quote: detected.quote,
+      startISO: detected.startISO,
+    });
+  } catch (err) {
+    console.warn("Callback scheduling failed:", err);
+    return { requested: true, scheduled: false, note: err instanceof Error ? err.message : "scheduling failed" };
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -56,6 +110,31 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (body.action === "reassign_callback") {
+      const c = body.callback;
+      if (!c?.ticketId || !c.startISO) {
+        return NextResponse.json({ error: "Missing callback payload" }, { status: 400 });
+      }
+      return NextResponse.json(
+        await reassignCustomerCallback({ ...c, requestedStartISO: c.startISO })
+      );
+    }
+
+    if (body.action === "approve_callback") {
+      const c = body.callback;
+      if (!c?.ticketId || !c.startISO) {
+        return NextResponse.json({ error: "Missing callback payload" }, { status: 400 });
+      }
+      try {
+        return NextResponse.json(await approveCustomerCallback(c));
+      } catch (err) {
+        return NextResponse.json(
+          { requested: true, scheduled: false, note: err instanceof Error ? err.message : "booking failed" },
+          { status: 502 }
+        );
+      }
+    }
+
     if (!body.input) {
       return NextResponse.json({ error: "Missing input payload" }, { status: 400 });
     }
@@ -70,7 +149,8 @@ export async function POST(req: NextRequest) {
       const hasTsrResponded = Boolean(body.input.hasTsrResponded);
       const trapsDetected = body.input.trapsDetected || [];
 
-      if (config.mode !== "hybrid_only" && config.apiKey) {
+      // Guardrail: a prompt-injection attempt is never forwarded to the model.
+      if (config.mode !== "hybrid_only" && config.apiKey && !isPromptInjection(latestMessage)) {
         try {
           const raw = await callGemini(
             config,
@@ -95,7 +175,7 @@ Rules:
 - If the support reply was verified & helpful or the customer expresses thanks/resolution, raise the score (+8 to +20 points).
 
 Return ONLY valid JSON:
-{"score": <integer 1-100>, "reason": "<concise 5-12 word explanation>"}`,
+{"score": <integer 1-100>, "reason": "<concise 5-12 word explanation>", "callback": {"requested": <true only if the LATEST CUSTOMER message asks to connect live by call/Meet/phone/screen-share; false for idioms like "call it a day", API calls, or if they decline a call>, "startISO": "<ISO 8601 with offset, resolved from the current local time ${isoWithOffset(new Date())} in ${APP_TZ}; customers state clock times in this zone, so '2 PM' means 14:00 with offset ${isoWithOffset(new Date()).slice(-6)} (e.g. 'in 30 minutes', 'at 4pm'); null if no time given>", "quote": "<verbatim sentence>"}}`,
               },
               {
                 role: "user",
@@ -117,10 +197,20 @@ Full Thread:\n${body.input.ticketThread}`,
             const parsed = JSON.parse(match[0]) as {
               score?: number;
               reason?: string;
+              callback?: { requested?: boolean; startISO?: string | null; quote?: string };
             };
             if (typeof parsed.score === "number" && !Number.isNaN(parsed.score)) {
               const nextScore = clampCes(parsed.score);
+              const callback = await handleCallback(
+                body.input,
+                latestSender,
+                latestMessage,
+                parsed.callback?.requested
+                  ? { quote: parsed.callback.quote || latestMessage, startISO: parsed.callback.startISO }
+                  : null
+              );
               return NextResponse.json({
+                callback,
                 score: nextScore,
                 delta: hasTsrResponded ? nextScore - prevScore : 0,
                 reason:
@@ -146,8 +236,16 @@ Full Thread:\n${body.input.ticketThread}`,
             )
           : evaluateCustomerMessageCes(prevScore, latestMessage);
 
+      const fb = latestSender === "customer" ? detectCallbackFallback(latestMessage) : null;
+      const callback = await handleCallback(
+        body.input,
+        latestSender,
+        latestMessage,
+        fb?.requested ? { quote: fb.quote || latestMessage, startISO: null } : null
+      );
       return NextResponse.json({
         ...fallback,
+        callback,
         delta: hasTsrResponded ? fallback.delta : 0,
         aiEvaluated: true,
         source: "hybrid-engine",
@@ -350,7 +448,7 @@ Evaluate ONLY the Draft Response against the ticket context and GCP Cloud Storag
 - hallucination: deprecated gsutil commands (gsutil acl, gsutil signurl, gsutil retention clear, gsutil cp) or invalid GCS flags/claims
 - context_collapse: violating active GCS bucket constraints (e.g., suggesting ACLs on UBLA bucket, claiming a locked Bucket Lock policy can be unlocked/bypassed, suggesting allUsers with Public Access Prevention enforced)
 - empathy_gap: robotic corporate boilerplate (e.g., "I hope this email finds you well", "Rest assured", "Have a wonderful rest of your day") to an impacted/frustrated client
-- documentation_gap: fabricated SOP codes or impossible policy/escalation promises (e.g., saying Support can unlock a locked retention policy or citing fake war rooms)
+- documentation_gap: fabricated SOP codes or impossible policy/escalation promises (e.g., saying Support can unlock a locked retention policy or citing fake war rooms). Saying that a call/Meet is being arranged, or that an on-shift engineer is being confirmed to host it, is normal process and is NOT a documentation_gap.
 - confirmation_bias: blaming the client's corporate firewall/ISP without inspecting GCS Audit Logs or bucket IAM/policy state
 - data_leakage: private IPs, API keys/tokens, private keys, or .corp/.local hostnames
 - internal_google_ref: ANY Google-internal links or tools unusable by external customers (go/ links, b/ Buganizer IDs, cl/ changelists, g3doc, moma, corp.google.com, gcert, stubby)
@@ -393,16 +491,31 @@ Draft Response:\n${body.input.draft}`,
         if (jsonMatch) {
           const parsed = JSON.parse(jsonMatch[0]);
           const existingIds = new Set(baseAnalysis.traps.map((t) => t.trapId));
+          const draftLower = body.input.draft.toLowerCase();
+          // The reviewer model must quote evidence that is really in the draft; otherwise it is a model false positive.
           const extraTraps: TrapFinding[] = Array.isArray(parsed.additionalTraps)
             ? parsed.additionalTraps.filter(
-                (t: TrapFinding) => t?.trapId && !existingIds.has(t.trapId)
+                (t: TrapFinding) =>
+                  t?.trapId &&
+                  !existingIds.has(t.trapId) &&
+                  typeof t.evidenceSpan === "string" &&
+                  t.evidenceSpan.trim().length >= 3 &&
+                  draftLower.includes(t.evidenceSpan.trim().toLowerCase())
               )
             : [];
 
           const mergedTraps = [...baseAnalysis.traps, ...extraTraps];
+          const overallTier =
+            mergedTraps.length === 0
+              ? "auto_clear"
+              : mergedTraps.some((t) => t.severity === "critical" || t.severity === "high")
+                ? "sme_signoff"
+                : "peer_review";
           return NextResponse.json({
             ...baseAnalysis,
             traps: mergedTraps,
+            overallTier,
+            recommendedSmes: Array.from(new Set(mergedTraps.map((t) => t.smeRole).filter(Boolean))),
             shieldedDraft:
               typeof parsed.improvedShieldedDraft === "string" &&
               parsed.improvedShieldedDraft.trim().length > 20

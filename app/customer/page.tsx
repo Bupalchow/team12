@@ -8,6 +8,7 @@ import {
   SendIcon,
   ShieldCheckIcon,
 } from "@/components/Icons";
+import { DEMO_USE_CASES, getDemoUseCase } from "@/lib/demoUseCases";
 
 type UrgencyOption = "normal" | "high" | "urgent";
 
@@ -54,6 +55,21 @@ export default function CustomerSupportPage() {
   const [initialMessage, setInitialMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [templateId, setTemplateId] = useState("");
+
+  function loadDemoCase(id: string) {
+    setTemplateId(id);
+    const uc = getDemoUseCase(id);
+    if (!uc) return;
+    setCustomerName(uc.customerName);
+    setCustomerRole(uc.customerRole);
+    setChannel(uc.channel);
+    setUrgency(uc.urgency);
+    setEnvironment(uc.environment.join(", "));
+    setTitle(uc.title);
+    setInitialMessage(uc.message);
+    setFormError(null);
+  }
 
   // Chat composer state
   const [replyText, setReplyText] = useState("");
@@ -146,8 +162,9 @@ export default function CustomerSupportPage() {
           title: title.trim(),
           description: initialMessage.trim(),
           environmentConstraints: constraints,
-          priority: mapped.priority,
-          clientSentiment: mapped.sentiment,
+          priority: getDemoUseCase(templateId)?.priority ?? mapped.priority,
+          clientSentiment: getDemoUseCase(templateId)?.clientSentiment ?? mapped.sentiment,
+          templateId: templateId || undefined,
         }),
       });
       const data = await res.json();
@@ -165,6 +182,7 @@ export default function CustomerSupportPage() {
       setCreatingNew(false);
       setTitle("");
       setInitialMessage("");
+      setTemplateId("");
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Network error submitting request."
@@ -212,6 +230,7 @@ export default function CustomerSupportPage() {
   }
 
   const showNewForm = creatingNew || !activeTicket;
+  const demoFollowUps = getDemoUseCase(activeTicket?.kbId)?.followUps ?? [];
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-[#f3f3f3] text-[#181818] flex flex-col">
@@ -333,6 +352,27 @@ export default function CustomerSupportPage() {
                 )}
               </div>
 
+              <div className="rounded-lg border border-[#c9dfff] bg-[#eef4ff] px-3 py-2.5 space-y-1.5">
+                <label className="block text-xs font-semibold text-[#014486]">
+                  Load a demo case
+                </label>
+                <select
+                  value={templateId}
+                  onChange={(e) => loadDemoCase(e.target.value)}
+                  className="w-full rounded border border-[#c9dfff] bg-white px-2.5 py-2 text-xs text-[#181818] focus:outline-none focus:border-[#0176d3]"
+                >
+                  <option value="">Choose a scenario to fill the form instantly…</option>
+                  {DEMO_USE_CASES.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-[#3e3e3c]">
+                  Fills every field below. Edit anything (e.g. add your email to receive the Meet invite), then start the chat.
+                </p>
+              </div>
+
               <form onSubmit={handleSubmitRequest} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -413,10 +453,10 @@ export default function CustomerSupportPage() {
                   </div>
                 </div>
 
-                {channel === "email" && (
+                {(channel === "email" || templateId) && (
                   <div>
                     <label className="block text-xs font-semibold text-[#3e3e3c] mb-1">
-                      Work Email
+                      Work Email {channel === "chat" && <span className="font-normal text-[#706e6b]">(for the Meet invite)</span>}
                     </label>
                     <input
                       type="email"
@@ -436,7 +476,7 @@ export default function CustomerSupportPage() {
                     type="text"
                     value={environment}
                     onChange={(e) => setEnvironment(e.target.value)}
-                    placeholder="e.g. AWS EKS 1.30, Managed PostgreSQL 15.4, Windows Server 2022"
+                    placeholder="e.g. Cloud Storage bucket (UBLA enabled), gcloud CLI 500.0.0, Cloud Run"
                     className="w-full rounded border border-[#dddbda] bg-white px-3 py-2 text-xs text-[#181818] focus:outline-none focus:border-[#0176d3]"
                   />
                 </div>
@@ -574,6 +614,23 @@ export default function CustomerSupportPage() {
 
               {/* Message Composer */}
               <div className="shrink-0 p-3.5 border-t border-[#e5e5e5] bg-white space-y-2">
+                {demoFollowUps.length > 0 && (
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const f = demoFollowUps[Number(e.target.value)];
+                      if (f) setReplyText(f.text);
+                    }}
+                    className="w-full rounded border border-[#c9dfff] bg-[#eef4ff] px-2.5 py-1.5 text-xs text-[#014486] focus:outline-none focus:border-[#0176d3]"
+                  >
+                    <option value="">Demo follow-up messages…</option>
+                    {demoFollowUps.map((f, i) => (
+                      <option key={f.label} value={i}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <textarea
                   rows={3}
                   value={replyText}
